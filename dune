@@ -13,7 +13,7 @@
 (rule
  (alias runtest)
  (deps
-  (glob_files_rec *.{lean,ml,mli,pl,rs})
+  (glob_files_rec *.{lean,ml,mli,pl,rs,svg})
   (:md (glob_files_rec *.md)))
  (action
   (run lychee --offline %{md})))
