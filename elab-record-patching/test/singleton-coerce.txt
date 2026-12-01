@@ -1,0 +1,17 @@
+/- Simple example of coercing to and from singletons -/
+
+let Nat : Type := fun (Out : Type) -> (Out -> Out) -> Out -> Out;
+
+let three : Nat := fun Out s z => s (s (s z));
+
+-- Type coercions
+
+let Nat-sing : Type [= Nat] := Nat;         -- coerce to `Type [= Nat]`
+let Nat : Type := Nat-sing;                 -- coerce back to `Type`
+
+-- Term coercions
+
+let three-sing : Nat [= three] := three;    -- coerce to `Nat [= three]`
+let three : Nat := three-sing;              -- coerce back to `Nat`
+
+Type

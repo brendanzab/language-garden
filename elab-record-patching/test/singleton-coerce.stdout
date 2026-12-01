@@ -1,0 +1,10 @@
+<stdin> : Type :=
+  let Nat : Type :=
+    fun (Out : Type) (_ : fun (_ : Out) -> Out) (_ : Out) -> Out;
+  let three : Nat := fun Out s z => s (s (s z));
+  let Nat-sing : Type [= Nat] := #sing-intro;
+  let Nat : Type :=
+    fun (Out : Type) (_ : fun (_ : Out) -> Out) (_ : Out) -> Out;
+  let three-sing : Nat [= three] := #sing-intro;
+  let three : Nat := fun Out s z => s (s (s z));
+  Type
