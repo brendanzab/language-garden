@@ -39,7 +39,7 @@ let translate_vis (vis : Core.Item.vis) : Llvm.linkage =
 let translate_fun
   (item_env : Llvm.Global_id.t Core.Item_map.t)
   (vis : Core.Item.vis)
-  (params : (string option * Core.Ty.t) Iarray.t)
+  (params : Core.Expr.param Iarray.t)
   (result_ty : Core.Ty.t)
   (expr : Core.Expr.t)
 : Llvm.fun_ =

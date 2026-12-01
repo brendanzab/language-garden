@@ -264,7 +264,7 @@ let translate_fun
   (ctx : [> `Module] Ctx.t)
   (item_env : item_decl Core.Item_map.t)
   (id : Wasm.Func_id.t)
-  (params : (string option * Core.Ty.t) Iarray.t)
+  (params : Core.Expr.param Iarray.t)
   (result_ty : Core.Ty.t)
   (body : Core.Expr.t)
 : Wasm.func =

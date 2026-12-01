@@ -342,7 +342,7 @@ let translate_fun
   (ctx : [> `Module] Ctx.t)
   (item_env : item_decl Core.Item_map.t)
   (vis : Core.Item.vis)
-  (params : (string option * Core.Ty.t) Iarray.t)
+  (params : Core.Expr.param Iarray.t)
   (result_ty : Core.Ty.t)
   (expr : Core.Expr.t)
 : Llvm.fun_def =

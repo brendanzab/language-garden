@@ -31,6 +31,7 @@ module rec Expr : sig
     | Prim of Prim.Op.t * t Iarray.t
 
   and def = string option * Ty.t * t
+  and param = string option * Ty.t
 
   val ty_of : t -> Ty.t
 

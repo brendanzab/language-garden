@@ -29,6 +29,7 @@ module rec Expr : sig
     | Prim of Prim.Op.t * t Iarray.t
 
   and def = string option * Ty.t * t
+  and param = string option * Ty.t
 
   val ty_of : t -> Ty.t
 
@@ -57,7 +58,7 @@ module Item = struct
 
   type t =
     | Val of vis * Ty.t * Expr.t
-    | Fun of vis * (string option * Ty.t) Iarray.t * Ty.t * Expr.t
+    | Fun of vis * Expr.param Iarray.t * Ty.t * Expr.t
 
 end
 

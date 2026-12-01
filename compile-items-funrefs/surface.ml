@@ -54,14 +54,9 @@ module Expr = struct
     | Infix of [`Eq | `Add | `Sub | `Mul] * t * t
     | Prefix of [`Neg] * t
 
-  and pattern =
-    string option Spanned.t
-
-  and param =
-    pattern * Ty.t
-
-  and def =
-    pattern * Ty.t option * t
+  and pattern = string option Spanned.t
+  and param = pattern * Ty.t
+  and def = pattern * Ty.t option * t
 
 end
 
