@@ -137,6 +137,8 @@ Compilation:
 - [**compile_lc_anf_nameless_levels.ml**](compile_lc_anf_nameless_levels.ml):
   Compiling de Bruijn indexed lambda terms to de Bruijn indexed lambda terms in
   A-normal form, using de Bruijn levels to generate fresh variables.
+- [**compile_lc_closure_conv_fresh.ml**](compile_lc_closure_conv_fresh.ml):
+  Closure conversion with fresh variable generation.
 - [**compile_lc_nested_actions.ml**](compile_lc_nested_actions.ml):
   Translating “!-notation”/“nested actions” to monadic bind operations.
 - [**compile_lc_secd.ml**](compile_lc_secd.ml):

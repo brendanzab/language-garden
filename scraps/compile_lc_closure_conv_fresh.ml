@@ -1,0 +1,316 @@
+(** Example of closure conversion for a functional language. *)
+
+(** A source of fresh variables *)
+module Fresh = struct
+
+  module type S = sig
+
+    type t
+
+    val fresh : unit -> t
+
+    val compare : t -> t -> int
+    val equal : t -> t -> bool
+    val hash : t -> int
+
+  end
+
+  (** Generate a new namespace of fresh variables *)
+  module Make () : sig
+
+    type t [@@ocaml.immediate]
+
+    include S with type t := t
+
+  end = struct
+
+    include Int
+
+    let next_id = ref 0
+
+    let fresh () =
+      let id = !next_id in
+      incr next_id;
+      id
+
+  end
+
+end
+
+(** Environment for freshening names. *)
+module Rename (Id : Map.OrderedType) : sig
+
+  type t
+
+  val empty : t
+
+  val freshen : string * Id.t -> t -> string * t
+  val freshen_list : (string * Id.t) list -> t -> string list * t
+
+  val find : Id.t -> t -> string
+
+end = struct
+
+  module String_set = Set.Make (String)
+  module Id_map = Map.Make (Id)
+
+  type t = {
+    used : String_set.t;
+    names : string Id_map.t;
+  }
+
+  let empty = {
+    used = String_set.empty;
+    names = Id_map.empty;
+  }
+
+  let rec freshen (name, id : string * Id.t) (env : t) : string * t =
+    if String_set.mem name env.used then
+      name, { env with used = String_set.add name env.used }
+    else
+      freshen (name ^ "'", id) env
+
+  let rec freshen_list (bindings : (string * Id.t) list) (env : t) : string list * t =
+    match bindings with
+    | [] -> [], env
+    | binding :: bindings ->
+        let name, env = freshen binding env in
+        let names, env = freshen_list bindings env in
+        name :: names, env
+
+  let find (id : Id.t) (env : t) =
+    Id_map.find id env.names
+
+end
+
+module Core = struct
+
+  module Local = Fresh.Make ()
+  module Local_set = Set.Make (Local)
+  module Local_map = Map.Make (Local)
+
+  type expr =
+    | Var of Local.t                            (* variable occurrences *)
+    | Let of (string * Local.t) * expr * expr   (* let bindings *)
+    | Fun of (string * Local.t) list * expr     (* function literals *)
+    | Fun_app of expr * expr list               (* function applications *)
+    | Tuple of expr list                        (* tuple literals *)
+    | Tuple_proj of expr * int                  (* tuple projections *)
+    | Int of int                                (* integer literals *)
+    | Bool of bool                              (* boolean literals *)
+
+  let rec free_vars (e : expr) : Local_set.t =
+    let module S = Local_set in
+    match e with
+    | Var id -> S.singleton id
+    | Let ((_, id), def, body) -> S.union (free_vars def) (S.remove id (free_vars body))
+    | Fun (params, body) -> params |> List.map snd |> List.fold_left (Fun.flip S.remove) (free_vars body)
+    | Fun_app (fn, args) -> S.union (free_vars fn) (args |> List.map free_vars |> List.fold_left S.union S.empty)
+    | Tuple elems -> elems |> List.map free_vars |> List.fold_left S.union S.empty
+    | Tuple_proj (tuple, _) -> free_vars tuple
+    | Int _ | Bool _ -> S.empty
+
+
+  (** Pretty printing *)
+
+  let pp_expr (expr : expr) : Format.formatter -> unit =
+    let module Locals = Rename (Local) in
+
+    let pp_comma_sep ppf () = Format.fprintf ppf ",@ " in
+    let pp_list ?pp_sep pp_v l ppf = Format.pp_print_list (Fun.flip pp_v) ppf l ?pp_sep in
+
+    let rec pp_expr (locals : Locals.t) (expr : expr) =
+      match expr with
+      | Let _ as expr ->
+          let rec go locals expr =
+            match expr with
+            | Let (def_bind, def, body) ->
+                let def_name, body_locals = Locals.freshen def_bind locals in
+                Format.ldprintf "@[<hv 2>@[let %s@ :=@]@ @[%t;@]@]@ %t" [
+                  def_name;
+                  pp_expr locals def;
+                  go body_locals body;
+                ]
+            | expr -> Format.ldprintf "@[%t@]" [pp_expr locals expr]
+          in
+          go locals expr
+      | Fun (params, body) ->
+          let param_names, body_locals = locals |> Locals.freshen_list params in
+          Format.ldprintf "@[<hv 2>@[fun(%t) =>@]@ %t@]" [
+            pp_list (Format.dprintf "%s") param_names ~pp_sep:pp_comma_sep;
+            pp_expr body_locals body;
+          ]
+      | expr ->
+          pp_app_expr locals expr
+
+    and pp_app_expr (locals : Locals.t) (expr : expr) =
+      match expr with
+      | Fun_app (fn, args) ->
+          Format.ldprintf "@[%t(%t)@]" [
+            pp_app_expr locals fn;
+            pp_list (pp_expr locals) args ~pp_sep:pp_comma_sep;
+          ]
+      | expr ->
+          pp_proj_expr locals expr
+
+    and pp_proj_expr (locals : Locals.t) (expr : expr) =
+      match expr with
+      | Tuple_proj (head, label) ->
+          Format.ldprintf "@[%t.%i@]" [pp_proj_expr locals head; label]
+      | expr ->
+          pp_atomic_expr locals expr
+
+    and pp_atomic_expr (locals : Locals.t) (expr : expr) =
+      match expr with
+      | Var var -> Format.ldprintf "%s" [Locals.find var locals]
+      | Bool true -> Format.ldprintf "true" []
+      | Bool false -> Format.ldprintf "false" []
+      | Int i -> Format.ldprintf "%i" [i]
+      | Tuple [elem] -> Format.ldprintf "@[(%t,)@]" [pp_expr locals elem]
+      | Tuple elems -> Format.ldprintf "@[(%t)@]" [pp_list (pp_expr locals) elems ~pp_sep:pp_comma_sep]
+      | expr -> Format.ldprintf "@[(%t)@]" [pp_expr locals expr]
+    in
+
+    pp_expr Locals.empty expr
+
+  (* TODO: Pretty print *)
+
+end
+
+(** Closure converted lambda calculus *)
+module Clos = struct
+
+  module Local = Core.Local
+  module Local_map = Core.Local_map
+
+  type expr =
+    | Var of Local.t                                    (* variable occurrences *)
+    | Let of (string * Local.t) * expr * expr           (* let bindings *)
+    | Clos of expr * expr                               (* closures *)
+    | Clos_app of expr * expr list                      (* closure applications *)
+    | Code of Local.t * (string * Local.t) list * expr  (* code literals *)
+    | Tuple of expr list                                (* tuple literals *)
+    | Tuple_proj of expr * int                          (* tuple projections *)
+    | Int of int                                        (* integer literals *)
+    | Bool of bool                                      (* boolean literals *)
+
+  (** Closure convert an expression *)
+  let convert (e : Core.expr) : expr =
+    let rec go (env : expr Local_map.t) (e : Core.expr) : expr =
+      match e with
+      | Core.Var id ->
+          Local_map.find id env
+
+      | Core.Let ((name, id), def, body) ->
+          let def = go env def in
+          let body = go (env |> Local_map.add id (Var id)) body in
+          Let ((name, id), def, body)
+
+      (* This is the main, interesting part of the translation! *)
+      | Core.Fun (params, body) as fn ->
+          let env_id = Local.fresh () in
+
+          (* Find the variables that the function captures *)
+          let free_ids = Core.free_vars fn |> Core.Local_set.to_list in
+
+          (* Translate the body of the function *)
+          let body_env =
+            Local_map.empty
+            |> Local_map.add_seq (List.to_seq free_ids |> Seq.mapi (fun i id -> id, Tuple_proj (Var id, i)))
+            |> Local_map.add_seq (List.to_seq params |> Seq.map (fun (_, id) -> id, Var id))
+          in
+          let body = go body_env body in
+
+          (* Return a closure instantiated with the free variables *)
+          Clos (Code (env_id, params, body), Tuple (free_ids |> List.map (fun id -> Var id)))
+
+      | Core.Fun_app (fn, args) ->
+          let clos = go env fn in
+          let args = args |> List.map (go env) in
+          Clos_app (clos, args)
+
+      | Core.Tuple elems ->
+          Tuple (elems |> List.map (go env))
+
+      | Core.Tuple_proj (tuple, index) ->
+          Tuple_proj (go env tuple, index)
+
+      | Core.Int i -> Int i
+      | Core.Bool b -> Bool b
+    in
+
+    go Local_map.empty e
+
+
+  (** Pretty printing *)
+
+  let pp_expr (expr : expr) : Format.formatter -> unit =
+    let module Locals = Rename (Local) in
+
+    let pp_comma_sep ppf () = Format.fprintf ppf ",@ " in
+    let pp_list ?pp_sep pp_v l ppf = Format.pp_print_list (Fun.flip pp_v) ppf l ?pp_sep in
+
+    let rec pp_expr (locals : Locals.t) (expr : expr) =
+      match expr with
+      | Let _ as expr ->
+          let rec go locals expr =
+            match expr with
+            | Let (def_bind, def, body) ->
+                let def_name, body_locals = Locals.freshen def_bind locals in
+                Format.ldprintf "@[<hv 2>@[let %s@ :=@]@ @[%t;@]@]@ %t" [
+                  def_name;
+                  pp_expr locals def;
+                  go body_locals body;
+                ]
+            | expr -> Format.ldprintf "@[%t@]" [pp_expr locals expr]
+          in
+          go locals expr
+      | Code (env_id, params, body) ->
+          let param_names, body_locals =
+            Locals.freshen_list (("env", env_id) :: params) Locals.empty
+          in
+          Format.ldprintf "@[<hv 2>@[fun(%t) =>@]@ %t@]" [
+            pp_list (Format.dprintf "%s") param_names ~pp_sep:pp_comma_sep;
+            pp_expr body_locals body;
+          ]
+      | expr ->
+          pp_app_expr locals expr
+
+    and pp_app_expr (locals : Locals.t) (expr : expr) =
+      match expr with
+      | Clos_app (fn, args) ->
+          Format.ldprintf "@[%t(%t)@]" [
+            pp_app_expr locals fn;
+            pp_list (pp_expr locals) args ~pp_sep:pp_comma_sep;
+          ]
+      | expr ->
+          pp_proj_expr locals expr
+
+    and pp_proj_expr (locals : Locals.t) (expr : expr) =
+      match expr with
+      | Tuple_proj (head, label) ->
+          Format.ldprintf "@[%t.%i@]" [pp_proj_expr locals head; label]
+      | expr ->
+          pp_atomic_expr locals expr
+
+    and pp_atomic_expr (locals : Locals.t) (expr : expr) =
+      match expr with
+      | Var var -> Format.ldprintf "%s" [Locals.find var locals]
+      | Bool true -> Format.ldprintf "true" []
+      | Bool false -> Format.ldprintf "false" []
+      | Int i -> Format.ldprintf "%i" [i]
+      | Clos (code, env) ->
+          Format.ldprintf "@[<hv>#Clos(@;<0 2>%t,@;<1 2>%t@;<0 0>)@]" [
+            pp_expr locals code;
+            pp_expr locals env;
+          ]
+      | Tuple [elem] -> Format.ldprintf "@[(%t,)@]" [pp_expr locals elem]
+      | Tuple elems -> Format.ldprintf "@[(%t)@]" [pp_list (pp_expr locals) elems ~pp_sep:pp_comma_sep]
+      | expr -> Format.ldprintf "@[(%t)@]" [pp_expr locals expr]
+    in
+
+    pp_expr Locals.empty expr
+
+end
+
+(* TODO: Tests *)
