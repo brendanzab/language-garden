@@ -5,6 +5,16 @@
     - https://blog.higher-order.com/assets/trampolines.pdf
 *)
 
+module type Monad = sig
+
+  type 'a t
+
+  val pure : 'a -> 'a t
+  val map : ('a -> 'b) -> 'a t -> 'b t
+  val bind : 'a t -> ('a -> 'b t) -> 'b t
+
+end
+
 module Trampoline : sig
 
   type 'a t
@@ -29,9 +39,7 @@ module Trampoline : sig
 
   (** {1 Monadic API} *)
 
-  val pure : 'a -> 'a t
-  val map : ('a -> 'b) -> 'a t -> 'b t
-  val bind : 'a t -> ('a -> 'b t) -> 'b t
+  include Monad with type 'a t := 'a t
 
 end = struct
 

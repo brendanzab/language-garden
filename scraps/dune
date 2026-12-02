@@ -73,7 +73,6 @@
 (test (name misc_option_shapes))
 (test (name misc_set_objects))
 (test (name misc_struct_layout))
-(test (name misc_trampoline))
 (test (name misc_unembedding_hoas))
 (test (name misc_unembedding_hoas_effects))
 (test (name misc_unembedding_hoas_gadt))
