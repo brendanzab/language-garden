@@ -188,11 +188,19 @@ module Clos = struct
     | Let of (string * Local.t) * expr * expr           (* let bindings *)
     | Clos of expr * expr                               (* closures *)
     | Clos_app of expr * expr list                      (* closure applications *)
-    | Code of Local.t * (string * Local.t) list * expr  (* code literals *)
-    | Tuple of expr list                                (* tuple literals *)
+    | Code of Local.t * (string * Local.t) list * expr  (* code part of a closure *)
+    | Tuple of expr list                                (* tuples *)
     | Tuple_proj of expr * int                          (* tuple projections *)
     | Int of int                                        (* integer literals *)
     | Bool of bool                                      (* boolean literals *)
+
+  (** Closures are represented as a pair of the “code” of a function, and a
+      tuple of the environment that the function captures.
+
+      Note that the code literals above are closed - i.e. they do not capture
+      local variables. This means that we can easily lift them to the top-level
+      during later stages of compilation.
+  *)
 
   (** Closure convert an expression *)
   let convert (e : Core.expr) : expr =
@@ -214,15 +222,18 @@ module Clos = struct
           let free_ids = Core.free_vars fn |> Core.Local_set.to_list in
 
           (* Translate the body of the function *)
-          let body_env =
-            Local_map.empty
-            |> Local_map.add_seq (List.to_seq free_ids |> Seq.mapi (fun i id -> id, Tuple_proj (Var id, i)))
-            |> Local_map.add_seq (List.to_seq params |> Seq.map (fun (_, id) -> id, Var id))
+          let body =
+            let env =
+              Local_map.empty
+              |> Local_map.add_seq (List.to_seq free_ids |> Seq.mapi (fun i id -> id, Tuple_proj (Var id, i)))
+              |> Local_map.add_seq (List.to_seq params |> Seq.map (fun (_, id) -> id, Var id))
+            in
+            go env body
           in
-          let body = go body_env body in
 
-          (* Return a closure instantiated with the free variables *)
-          Clos (Code (env_id, params, body), Tuple (free_ids |> List.map (fun id -> Var id)))
+          (* Return a closure instantiated with the captured variables *)
+          Clos (Code (env_id, params, body),
+            Tuple (free_ids |> List.map (fun id -> Var id)))
 
       | Core.Fun_app (fn, args) ->
           let clos = go env fn in
