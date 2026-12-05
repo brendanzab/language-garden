@@ -1,39 +1,26 @@
 (** Example of closure conversion for a functional language. *)
 
 (** A source of fresh variables *)
-module Fresh = struct
+module Fresh () : sig
 
-  module type S = sig
+  type t [@@immediate]
 
-    type t
+  val fresh : unit -> t
 
-    val fresh : unit -> t
+  val compare : t -> t -> int
+  val equal : t -> t -> bool
+  val hash : t -> int
 
-    val compare : t -> t -> int
-    val equal : t -> t -> bool
-    val hash : t -> int
+end = struct
 
-  end
+  include Int
 
-  (** Generate a new namespace of fresh variables *)
-  module Make () : sig
+  let next_id = ref 0
 
-    type t [@@ocaml.immediate]
-
-    include S with type t := t
-
-  end = struct
-
-    include Int
-
-    let next_id = ref 0
-
-    let fresh () =
-      let id = !next_id in
-      incr next_id;
-      id
-
-  end
+  let fresh () =
+    let id = !next_id in
+    incr next_id;
+    id
 
 end
 
@@ -85,7 +72,7 @@ end
 
 module Core = struct
 
-  module Local = Fresh.Make ()
+  module Local = Fresh ()
   module Local_set = Set.Make (Local)
   module Local_map = Map.Make (Local)
 
@@ -105,19 +92,57 @@ module Core = struct
     | Var id -> S.singleton id
     | Let ((_, id), def, body) -> S.union (free_vars def) (S.remove id (free_vars body))
     | Fun (params, body) -> params |> List.map snd |> List.fold_left (Fun.flip S.remove) (free_vars body)
-    | Fun_app (fn, args) -> S.union (free_vars fn) (args |> List.map free_vars |> List.fold_left S.union S.empty)
+    | Fun_app (fun_, args) -> S.union (free_vars fun_) (args |> List.map free_vars |> List.fold_left S.union S.empty)
     | Tuple elems -> elems |> List.map free_vars |> List.fold_left S.union S.empty
     | Tuple_proj (tuple, _) -> free_vars tuple
     | Int _ | Bool _ -> S.empty
 
+  module Interpret = struct
 
-  (** Pretty printing *)
+    type value =
+      | Fun of Local.t list * clos
+      | Tuple of value list
+      | Int of int
+      | Bool of bool
 
-  let pp_expr (expr : expr) : Format.formatter -> unit =
-    let module Locals = Rename (Local) in
+    and clos =
+      value Local_map.t * expr
 
-    let pp_comma_sep ppf () = Format.fprintf ppf ",@ " in
-    let pp_list ?pp_sep pp_v l ppf = Format.pp_print_list (Fun.flip pp_v) ppf l ?pp_sep in
+    let rec eval (env : value Local_map.t) (e : expr) : value =
+      match e with
+      | Var id -> Local_map.find id env
+      | Let ((_, id), def, body) ->
+          eval (env |> Local_map.add id (eval env def)) body
+      | Fun (params, body) ->
+          Fun (List.map snd params, (env, body))
+      | Fun_app (fun_, args) ->
+          begin match eval env fun_ with
+          | Fun (ids, (env, body)) ->
+              let args = Seq.zip (List.to_seq ids) (List.to_seq args |> Seq.map (eval env)) in
+              eval (env |> Local_map.add_seq args) body
+          | _ -> failwith "eval"
+          end
+      | Tuple elems -> Tuple (elems |> List.map (eval env))
+      | Tuple_proj (tuple, label) ->
+          begin match eval env tuple with
+          | Tuple elems -> List.nth elems label
+          | _ -> failwith "eval"
+          end
+      | Int i -> Int i
+      | Bool b -> Bool b
+
+  end
+
+  module Pretty : sig
+
+    val pp_expr : expr -> Format.formatter -> unit
+
+  end = struct
+
+    module Locals = Rename (Local)
+
+    let pp_comma_sep ppf () = Format.fprintf ppf ",@ "
+    let pp_list ?pp_sep pp_v l ppf = Format.pp_print_list (Fun.flip pp_v) ppf l ?pp_sep
 
     let rec pp_expr (locals : Locals.t) (expr : expr) =
       match expr with
@@ -145,9 +170,9 @@ module Core = struct
 
     and pp_app_expr (locals : Locals.t) (expr : expr) =
       match expr with
-      | Fun_app (fn, args) ->
+      | Fun_app (fun_, args) ->
           Format.ldprintf "@[%t(%t)@]" [
-            pp_app_expr locals fn;
+            pp_app_expr locals fun_;
             pp_list (pp_expr locals) args ~pp_sep:pp_comma_sep;
           ]
       | expr ->
@@ -169,11 +194,11 @@ module Core = struct
       | Tuple [elem] -> Format.ldprintf "@[(%t,)@]" [pp_expr locals elem]
       | Tuple elems -> Format.ldprintf "@[(%t)@]" [pp_list (pp_expr locals) elems ~pp_sep:pp_comma_sep]
       | expr -> Format.ldprintf "@[(%t)@]" [pp_expr locals expr]
-    in
 
-    pp_expr Locals.empty expr
+    let pp_expr (expr : expr) : Format.formatter -> unit =
+      pp_expr Locals.empty expr
 
-  (* TODO: Pretty print *)
+  end
 
 end
 
@@ -215,11 +240,11 @@ module Clos = struct
           Let ((name, id), def, body)
 
       (* This is the main, interesting part of the translation! *)
-      | Core.Fun (params, body) as fn ->
+      | Core.Fun (params, body) as fun_ ->
           let env_id = Local.fresh () in
 
           (* Find the variables that the function captures *)
-          let free_ids = Core.free_vars fn |> Core.Local_set.to_list in
+          let free_ids = Core.free_vars fun_ |> Core.Local_set.to_list in
 
           (* Translate the body of the function *)
           let body =
@@ -235,8 +260,8 @@ module Clos = struct
           Clos (Code (env_id, params, body),
             Tuple (free_ids |> List.map (fun id -> Var id)))
 
-      | Core.Fun_app (fn, args) ->
-          let clos = go env fn in
+      | Core.Fun_app (fun_, args) ->
+          let clos = go env fun_ in
           let args = args |> List.map (go env) in
           Clos_app (clos, args)
 
@@ -252,14 +277,18 @@ module Clos = struct
 
     go Local_map.empty e
 
+  (* TODO: Interpreter *)
 
-  (** Pretty printing *)
+  module Pretty : sig
 
-  let pp_expr (expr : expr) : Format.formatter -> unit =
-    let module Locals = Rename (Local) in
+    val pp_expr : expr -> Format.formatter -> unit
 
-    let pp_comma_sep ppf () = Format.fprintf ppf ",@ " in
-    let pp_list ?pp_sep pp_v l ppf = Format.pp_print_list (Fun.flip pp_v) ppf l ?pp_sep in
+  end = struct
+
+    module Locals = Rename (Local)
+
+    let pp_comma_sep ppf () = Format.fprintf ppf ",@ "
+    let pp_list ?pp_sep pp_v l ppf = Format.pp_print_list (Fun.flip pp_v) ppf l ?pp_sep
 
     let rec pp_expr (locals : Locals.t) (expr : expr) =
       match expr with
@@ -289,9 +318,9 @@ module Clos = struct
 
     and pp_app_expr (locals : Locals.t) (expr : expr) =
       match expr with
-      | Clos_app (fn, args) ->
+      | Clos_app (fun_, args) ->
           Format.ldprintf "@[%t(%t)@]" [
-            pp_app_expr locals fn;
+            pp_app_expr locals fun_;
             pp_list (pp_expr locals) args ~pp_sep:pp_comma_sep;
           ]
       | expr ->
@@ -318,9 +347,11 @@ module Clos = struct
       | Tuple [elem] -> Format.ldprintf "@[(%t,)@]" [pp_expr locals elem]
       | Tuple elems -> Format.ldprintf "@[(%t)@]" [pp_list (pp_expr locals) elems ~pp_sep:pp_comma_sep]
       | expr -> Format.ldprintf "@[(%t)@]" [pp_expr locals expr]
-    in
 
-    pp_expr Locals.empty expr
+    let pp_expr (expr : expr) : Format.formatter -> unit =
+      pp_expr Locals.empty expr
+
+  end
 
 end
 
