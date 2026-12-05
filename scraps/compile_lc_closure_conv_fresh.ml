@@ -211,13 +211,15 @@ module Clos = struct
   type expr =
     | Var of Local.t                                    (* variable occurrences *)
     | Let of (string * Local.t) * expr * expr           (* let bindings *)
-    | Clos of expr * expr                               (* closures *)
+    | Clos of code * expr                               (* closures *)
     | Clos_app of expr * expr list                      (* closure applications *)
-    | Code of Local.t * (string * Local.t) list * expr  (* code part of a closure *)
     | Tuple of expr list                                (* tuples *)
     | Tuple_proj of expr * int                          (* tuple projections *)
     | Int of int                                        (* integer literals *)
     | Bool of bool                                      (* boolean literals *)
+
+  and code =
+    Local.t * (string * Local.t) list * expr
 
   (** Closures are represented as a pair of the “code” of a function, and a
       tuple of the environment that the function captures.
@@ -257,7 +259,7 @@ module Clos = struct
           in
 
           (* Return a closure instantiated with the captured variables *)
-          Clos (Code (env_id, params, body),
+          Clos ((env_id, params, body),
             Tuple (free_ids |> List.map (fun id -> Var id)))
 
       | Core.Fun_app (fun_, args) ->
@@ -277,7 +279,42 @@ module Clos = struct
 
     go Local_map.empty e
 
-  (* TODO: Interpreter *)
+  module Interpret = struct
+
+    type value =
+      | Clos of code * value
+      | Tuple of value list
+      | Int of int
+      | Bool of bool
+
+    and clos =
+      value Local_map.t * expr
+
+    let rec eval (env : value Local_map.t) (e : expr) : value =
+      match e with
+      | Var id -> Local_map.find id env
+      | Let ((_, id), def, body) ->
+          eval (env |> Local_map.add id (eval env def)) body
+      | Clos (code, clos_env) ->
+          Clos (code, eval env clos_env)
+      | Clos_app (fun_, args) ->
+          begin match eval env fun_ with
+          | Clos ((env_id, params, body), clos_env) ->
+              let param_ids = List.to_seq params |> Seq.map snd in
+              let args = Seq.zip param_ids (List.to_seq args |> Seq.map (eval env)) in
+              eval (Local_map.singleton env_id clos_env |> Local_map.add_seq args) body
+          | _ -> failwith "eval"
+          end
+      | Tuple elems -> Tuple (elems |> List.map (eval env))
+      | Tuple_proj (tuple, label) ->
+          begin match eval env tuple with
+          | Tuple elems -> List.nth elems label
+          | _ -> failwith "eval"
+          end
+      | Int i -> Int i
+      | Bool b -> Bool b
+
+  end
 
   module Pretty : sig
 
@@ -305,14 +342,6 @@ module Clos = struct
             | expr -> Format.ldprintf "@[%t@]" [pp_expr locals expr]
           in
           go locals expr
-      | Code (env_id, params, body) ->
-          let param_names, body_locals =
-            Locals.freshen_list (("env", env_id) :: params) Locals.empty
-          in
-          Format.ldprintf "@[<hv 2>@[fun(%t) =>@]@ %t@]" [
-            pp_list (Format.dprintf "%s") param_names ~pp_sep:pp_comma_sep;
-            pp_expr body_locals body;
-          ]
       | expr ->
           pp_app_expr locals expr
 
@@ -341,12 +370,21 @@ module Clos = struct
       | Int i -> Format.ldprintf "%i" [i]
       | Clos (code, env) ->
           Format.ldprintf "@[<hv>#Clos(@;<0 2>%t,@;<1 2>%t@;<0 0>)@]" [
-            pp_expr locals code;
+            pp_code code;
             pp_expr locals env;
           ]
       | Tuple [elem] -> Format.ldprintf "@[(%t,)@]" [pp_expr locals elem]
       | Tuple elems -> Format.ldprintf "@[(%t)@]" [pp_list (pp_expr locals) elems ~pp_sep:pp_comma_sep]
       | expr -> Format.ldprintf "@[(%t)@]" [pp_expr locals expr]
+
+    and pp_code (env_id, params, body : code) =
+      let param_names, body_locals =
+        Locals.freshen_list (("env", env_id) :: params) Locals.empty
+      in
+      Format.ldprintf "@[<hv 2>@[fun(%t) =>@]@ %t@]" [
+        pp_list (Format.dprintf "%s") param_names ~pp_sep:pp_comma_sep;
+        pp_expr body_locals body;
+      ]
 
     let pp_expr (expr : expr) : Format.formatter -> unit =
       pp_expr Locals.empty expr
