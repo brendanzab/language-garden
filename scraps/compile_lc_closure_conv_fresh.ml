@@ -77,14 +77,17 @@ module Core = struct
   module Local_map = Map.Make (Local)
 
   type expr =
-    | Var of Local.t                            (* variable occurrences *)
-    | Let of (string * Local.t) * expr * expr   (* let bindings *)
-    | Fun of (string * Local.t) list * expr     (* function literals *)
-    | Fun_app of expr * expr list               (* function applications *)
-    | Tuple of expr list                        (* tuple literals *)
-    | Tuple_proj of expr * int                  (* tuple projections *)
-    | Int of int                                (* integer literals *)
-    | Bool of bool                              (* boolean literals *)
+    | Var of Local.t                (* variable occurrences *)
+    | Let of binder * expr * expr   (* let bindings *)
+    | Fun of binder list * expr     (* function literals *)
+    | Fun_app of expr * expr list   (* function applications *)
+    | Tuple of expr list            (* tuple literals *)
+    | Tuple_proj of expr * int      (* tuple projections *)
+    | Int of int                    (* integer literals *)
+    | Bool of bool                  (* boolean literals *)
+
+  (** A name hint (for pretty printing) paired with a fresh identifier *)
+  and binder = string * Local.t
 
   let rec free_vars (e : expr) : Local_set.t =
     let module S = Local_set in
@@ -209,17 +212,20 @@ module Clos = struct
   module Local_map = Core.Local_map
 
   type expr =
-    | Var of Local.t                                    (* variable occurrences *)
-    | Let of (string * Local.t) * expr * expr           (* let bindings *)
-    | Clos of code * expr                               (* closures *)
-    | Clos_app of expr * expr list                      (* closure applications *)
-    | Tuple of expr list                                (* tuples *)
-    | Tuple_proj of expr * int                          (* tuple projections *)
-    | Int of int                                        (* integer literals *)
-    | Bool of bool                                      (* boolean literals *)
+    | Var of Local.t                  (* variable occurrences *)
+    | Let of binder * expr * expr     (* let bindings *)
+    | Clos of code * expr             (* closures *)
+    | Clos_app of expr * expr list    (* closure applications *)
+    | Tuple of expr list              (* tuples *)
+    | Tuple_proj of expr * int        (* tuple projections *)
+    | Int of int                      (* integer literals *)
+    | Bool of bool                    (* boolean literals *)
+
+  (** A name hint (for pretty printing) paired with a fresh identifier *)
+  and binder = string * Local.t
 
   and code =
-    Local.t * (string * Local.t) list * expr
+    Local.t * binder list * expr
 
   (** Closures are represented as a pair of the “code” of a function, and a
       tuple of the environment that the function captures.
