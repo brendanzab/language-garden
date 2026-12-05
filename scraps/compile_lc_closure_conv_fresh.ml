@@ -24,14 +24,18 @@ end = struct
 
 end
 
-(** Environment for freshening names. *)
+(** Environment for freshening names. This can be used to create pretty,
+    human-readable names from opaque, fresh identifiers. *)
 module Rename (Id : Map.OrderedType) : sig
 
   (* TODO: Come up with a better name for this module? *)
 
   type t
 
-  val empty : ?reserved:string list -> unit -> t
+  val empty :
+    ?format:(string -> int -> string) ->
+    ?reserved:string list ->
+    unit -> t
 
   val add : Id.t -> string -> t -> t
   val find : Id.t -> t -> string
@@ -45,22 +49,32 @@ end = struct
   module Id_map = Map.Make (Id)
 
   type t = {
+    format : string -> int -> string;
     used : String_set.t;
     names : string Id_map.t;
   }
 
-  let empty ?(reserved = []) () = {
+  let default_format (base : string) (attempts : int) : string =
+    Printf.lsprintf "%s%i" [base; attempts]
+
+  let empty ?(format = default_format) ?(reserved = []) () = {
+    format;
     used = String_set.of_list reserved;
     names = Id_map.empty;
   }
 
-  let rec add (id : Id.t) (name : string) (env : t) : t =
-    if String_set.mem name env.used then
-      { used = String_set.add name env.used;
-        names = Id_map.add id name env.names;
-      }
-    else
-      add id (name ^ "'") env
+  let add (id : Id.t) (base : string) (env : t) : t =
+    let rec loop attempts env =
+      let candidate = if attempts = 0 then base else env.format base attempts in
+      if String_set.mem candidate env.used then
+        loop (attempts + 1) env
+      else
+        { env with
+          used = String_set.add candidate env.used;
+          names = Id_map.add id candidate env.names;
+        }
+    in
+    loop 0 env
 
   let find (id : Id.t) (env : t) =
     Id_map.find id env.names
