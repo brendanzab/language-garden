@@ -27,14 +27,17 @@ end
 (** Environment for freshening names. *)
 module Rename (Id : Map.OrderedType) : sig
 
+  (* TODO: Come up with a better name for this module? *)
+
   type t
 
-  val empty : t
+  val empty : ?reserved:string list -> unit -> t
 
-  val freshen : string * Id.t -> t -> string * t
-  val freshen_list : (string * Id.t) list -> t -> string list * t
-
+  val add : Id.t -> string -> t -> t
   val find : Id.t -> t -> string
+
+  val freshen : string -> Id.t -> t -> string * t
+  val freshen_list : (string * Id.t) list -> t -> string list * t
 
 end = struct
 
@@ -46,27 +49,29 @@ end = struct
     names : string Id_map.t;
   }
 
-  let empty = {
-    used = String_set.empty;
+  let empty ?(reserved = []) () = {
+    used = String_set.of_list reserved;
     names = Id_map.empty;
   }
 
-  let rec freshen (name, id : string * Id.t) (env : t) : string * t =
+  let rec add (id : Id.t) (name : string) (env : t) : t =
     if String_set.mem name env.used then
-      name, { env with used = String_set.add name env.used }
+      { used = String_set.add name env.used;
+        names = Id_map.add id name env.names;
+      }
     else
-      freshen (name ^ "'", id) env
-
-  let rec freshen_list (bindings : (string * Id.t) list) (env : t) : string list * t =
-    match bindings with
-    | [] -> [], env
-    | binding :: bindings ->
-        let name, env = freshen binding env in
-        let names, env = freshen_list bindings env in
-        name :: names, env
+      add id (name ^ "'") env
 
   let find (id : Id.t) (env : t) =
     Id_map.find id env.names
+
+  let freshen (name : string) (id : Id.t) (locals : t) : string * t =
+    let locals = add id name locals in
+    find id locals, locals
+
+  let freshen_list (bindings : (string * Id.t) list) (locals : t) : string list * t =
+    let locals = List.fold_right (fun (name, id) -> add id name) bindings locals in
+    bindings |> List.map (fun (_, id) -> find id locals), locals
 
 end
 
@@ -134,6 +139,9 @@ module Core = struct
       | Int i -> Int i
       | Bool b -> Bool b
 
+    let eval (e : expr) : value =
+      eval Local_map.empty e
+
   end
 
   module Pretty : sig
@@ -144,6 +152,9 @@ module Core = struct
 
     module Locals = Rename (Local)
 
+    let empty_locals =
+      Locals.empty () ~reserved:["fun"; "let"; "true"; "false"]
+
     let pp_comma_sep ppf () = Format.fprintf ppf ",@ "
     let pp_list ?pp_sep pp_v l ppf = Format.pp_print_list (Fun.flip pp_v) ppf l ?pp_sep
 
@@ -152,8 +163,8 @@ module Core = struct
       | Let _ as expr ->
           let rec go locals expr =
             match expr with
-            | Let (def_bind, def, body) ->
-                let def_name, body_locals = Locals.freshen def_bind locals in
+            | Let ((name, id), def, body) ->
+                let def_name, body_locals = Locals.freshen name id locals in
                 Format.ldprintf "@[<hv 2>@[let %s@ :=@]@ @[%t;@]@]@ %t" [
                   def_name;
                   pp_expr locals def;
@@ -163,7 +174,7 @@ module Core = struct
           in
           go locals expr
       | Fun (params, body) ->
-          let param_names, body_locals = locals |> Locals.freshen_list params in
+          let param_names, body_locals = Locals.freshen_list params locals in
           Format.ldprintf "@[<hv 2>@[fun(%t) =>@]@ %t@]" [
             pp_list (Format.dprintf "%s") param_names ~pp_sep:pp_comma_sep;
             pp_expr body_locals body;
@@ -199,7 +210,7 @@ module Core = struct
       | expr -> Format.ldprintf "@[(%t)@]" [pp_expr locals expr]
 
     let pp_expr (expr : expr) : Format.formatter -> unit =
-      pp_expr Locals.empty expr
+      pp_expr empty_locals expr
 
   end
 
@@ -320,6 +331,9 @@ module Clos = struct
       | Int i -> Int i
       | Bool b -> Bool b
 
+    let eval (e : expr) : value =
+      eval Local_map.empty e
+
   end
 
   module Pretty : sig
@@ -330,6 +344,9 @@ module Clos = struct
 
     module Locals = Rename (Local)
 
+    let empty_locals =
+      Locals.empty () ~reserved:["fun"; "let"; "true"; "false"; "Clos"]
+
     let pp_comma_sep ppf () = Format.fprintf ppf ",@ "
     let pp_list ?pp_sep pp_v l ppf = Format.pp_print_list (Fun.flip pp_v) ppf l ?pp_sep
 
@@ -338,8 +355,8 @@ module Clos = struct
       | Let _ as expr ->
           let rec go locals expr =
             match expr with
-            | Let (def_bind, def, body) ->
-                let def_name, body_locals = Locals.freshen def_bind locals in
+            | Let ((name, id), def, body) ->
+                let def_name, body_locals = Locals.freshen name id locals in
                 Format.ldprintf "@[<hv 2>@[let %s@ :=@]@ @[%t;@]@]@ %t" [
                   def_name;
                   pp_expr locals def;
@@ -375,7 +392,7 @@ module Clos = struct
       | Bool false -> Format.ldprintf "false" []
       | Int i -> Format.ldprintf "%i" [i]
       | Clos (code, env) ->
-          Format.ldprintf "@[<hv>#Clos(@;<0 2>%t,@;<1 2>%t@;<0 0>)@]" [
+          Format.ldprintf "@[<hv>Clos(@;<0 2>%t,@;<1 2>%t@;<0 0>)@]" [
             pp_code code;
             pp_expr locals env;
           ]
@@ -384,16 +401,14 @@ module Clos = struct
       | expr -> Format.ldprintf "@[(%t)@]" [pp_expr locals expr]
 
     and pp_code (env_id, params, body : code) =
-      let param_names, body_locals =
-        Locals.freshen_list (("env", env_id) :: params) Locals.empty
-      in
+      let param_names, body_locals = Locals.freshen_list (("env", env_id) :: params) empty_locals in
       Format.ldprintf "@[<hv 2>@[fun(%t) =>@]@ %t@]" [
         pp_list (Format.dprintf "%s") param_names ~pp_sep:pp_comma_sep;
         pp_expr body_locals body;
       ]
 
     let pp_expr (expr : expr) : Format.formatter -> unit =
-      pp_expr Locals.empty expr
+      pp_expr empty_locals expr
 
   end
 
