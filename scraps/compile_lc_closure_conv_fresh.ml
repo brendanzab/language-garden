@@ -1,4 +1,14 @@
-(** Example of closure conversion for a functional language. *)
+(** An example of implementing of closure conversion for a functional language.
+
+    Closure conversion is a way of implementing anonymous functions (i.e. lambda
+    expressions) in a way that avoids expensive substitutions, and can be easily
+    translated to low level code. It involves compiling functions into a pair of
+    the “code” of the function and the bindings that the function captures from
+    the environment.
+
+    The important part of closure conversion can be found in {!Clos.convert},
+    when translating {!Core.Fun}s.
+*)
 
 (** A source of fresh variables *)
 module Fresh () : sig
@@ -119,6 +129,7 @@ module Core = struct
     | Tuple_proj (tuple, _) -> free_vars tuple
     | Int _ | Bool _ -> S.empty
 
+  (** Tree-walking interpreter *)
   module Interpret = struct
 
     type value =
@@ -249,16 +260,12 @@ module Clos = struct
   (** A name hint (for pretty printing) paired with a fresh identifier *)
   and binder = string * Local.t
 
+  (** The code of a function. This is closed - i.e. the expression contains
+      no free variables other than the id of the environment, and the ids of the
+      parameters. This means we can easily lift these to top-level definitions
+      during later stages of compilation. *)
   and code =
     Local.t * binder list * expr
-
-  (** Closures are represented as a pair of the “code” of a function, and a
-      tuple of the environment that the function captures.
-
-      Note that the code literals above are closed - i.e. they do not capture
-      local variables. This means that we can easily lift them to the top-level
-      during later stages of compilation.
-  *)
 
   (** Closure convert an expression *)
   let convert (e : Core.expr) : expr =
@@ -310,6 +317,7 @@ module Clos = struct
 
     go Local_map.empty e
 
+  (** Tree-walking interpreter *)
   module Interpret = struct
 
     type value =
