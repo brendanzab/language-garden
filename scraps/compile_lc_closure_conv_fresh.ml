@@ -326,9 +326,6 @@ module Clos = struct
       | Int of int
       | Bool of bool
 
-    and clos =
-      value Local_map.t * expr
-
     let rec eval (env : value Local_map.t) (e : expr) : value =
       match e with
       | Var id -> Local_map.find id env
@@ -337,11 +334,14 @@ module Clos = struct
       | Clos (code, clos_env) ->
           Clos (code, eval env clos_env)
       | Clos_app (fun_, args) ->
+          let args = List.to_seq args |> Seq.map (eval env) in
           begin match eval env fun_ with
           | Clos ((env_id, params, body), clos_env) ->
-              let param_ids = List.to_seq params |> Seq.map snd in
-              let args = Seq.zip param_ids (List.to_seq args |> Seq.map (eval env)) in
-              eval (Local_map.singleton env_id clos_env |> Local_map.add_seq args) body
+              let env =
+                Local_map.singleton env_id clos_env
+                |> Local_map.add_seq (Seq.zip (List.to_seq params |> Seq.map snd) args)
+              in
+              eval env body
           | _ -> failwith "eval"
           end
       | Tuple elems -> Tuple (elems |> List.map (eval env))
