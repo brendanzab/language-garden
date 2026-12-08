@@ -250,7 +250,7 @@ module Clos = struct
   type expr =
     | Var of Local.t                  (* variable occurrences *)
     | Let of binder * expr * expr     (* let bindings *)
-    | Clos of code * expr             (* closures *)
+    | Clos of expr * code             (* closures *)
     | Clos_app of expr * expr list    (* closure applications *)
     | Tuple of expr list              (* tuples *)
     | Tuple_proj of expr * int        (* tuple projections *)
@@ -265,7 +265,7 @@ module Clos = struct
       parameters. This means we can easily lift these to top-level definitions
       during later stages of compilation. *)
   and code =
-    Local.t * binder list * expr
+    Code of binder * binder list * expr
 
   (** Closure convert an expression *)
   let convert (e : Core.expr) : expr =
@@ -297,8 +297,8 @@ module Clos = struct
           in
 
           (* Return a closure instantiated with the captured variables *)
-          Clos ((env_id, params, body),
-            Tuple (free_ids |> List.map (fun id -> Var id)))
+          Clos (Tuple (free_ids |> List.map (fun id -> Var id)),
+            Code (("env", env_id), params, body))
 
       | Core.Fun_app (fun_, args) ->
           let clos = go env fun_ in
@@ -321,7 +321,7 @@ module Clos = struct
   module Interpret = struct
 
     type value =
-      | Clos of code * value
+      | Clos of value * code
       | Tuple of value list
       | Int of int
       | Bool of bool
@@ -331,12 +331,12 @@ module Clos = struct
       | Var id -> Local_map.find id env
       | Let ((_, id), def, body) ->
           eval (env |> Local_map.add id (eval env def)) body
-      | Clos (code, clos_env) ->
-          Clos (code, eval env clos_env)
+      | Clos (clos_env, code) ->
+          Clos (eval env clos_env, code)
       | Clos_app (fun_, args) ->
           let args = List.to_seq args |> Seq.map (eval env) in
           begin match eval env fun_ with
-          | Clos ((env_id, params, body), clos_env) ->
+          | Clos (clos_env, Code ((_, env_id), params, body)) ->
               let env =
                 Local_map.singleton env_id clos_env
                 |> Local_map.add_seq (Seq.zip (List.to_seq params |> Seq.map snd) args)
@@ -413,7 +413,7 @@ module Clos = struct
       | Bool true -> Format.ldprintf "true" []
       | Bool false -> Format.ldprintf "false" []
       | Int i -> Format.ldprintf "%i" [i]
-      | Clos (code, env) ->
+      | Clos (env, code) ->
           Format.ldprintf "@[<hv>Clos(@;<0 2>%t,@;<1 2>%t@;<0 0>)@]" [
             pp_code code;
             pp_expr locals env;
@@ -422,8 +422,8 @@ module Clos = struct
       | Tuple elems -> Format.ldprintf "@[(%t)@]" [pp_list (pp_expr locals) elems ~pp_sep:pp_comma_sep]
       | expr -> Format.ldprintf "@[(%t)@]" [pp_expr locals expr]
 
-    and pp_code (env_id, params, body : code) =
-      let param_names, body_locals = Locals.freshen_list (("env", env_id) :: params) empty_locals in
+    and pp_code (Code (env_bind, params, body) : code) =
+      let param_names, body_locals = Locals.freshen_list (env_bind :: params) empty_locals in
       Format.ldprintf "@[<hv 2>@[fun(%t) =>@]@ %t@]" [
         pp_list (Format.dprintf "%s") param_names ~pp_sep:pp_comma_sep;
         pp_expr body_locals body;
