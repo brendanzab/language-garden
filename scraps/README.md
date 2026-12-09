@@ -139,6 +139,12 @@ Compilation:
   A-normal form, using de Bruijn levels to generate fresh variables.
 - [**compile_lc_closure_conv_fresh.ml**](compile_lc_closure_conv_fresh.ml):
   Closure conversion with fresh variable generation.
+- [**compile_lc_closure_conv_fresh_pretty.ml**](compile_lc_closure_conv_fresh_pretty.ml):
+  Closure conversion with fresh variable generation and support for pretty
+  printing, where name hints are stored on binders in the AST.
+- [**compile_lc_closure_conv_fresh_pretty2.ml**](compile_lc_closure_conv_fresh_pretty2.ml):
+  Closure conversion with fresh variable generation and support for pretty
+  printing, where name hints are stored inside the fresh variables.
 - [**compile_lc_nested_actions.ml**](compile_lc_nested_actions.ml):
   Translating “!-notation”/“nested actions” to monadic bind operations.
 - [**compile_lc_secd.ml**](compile_lc_secd.ml):

@@ -46,6 +46,8 @@
 (test (name compile_lc_anf_nameless_hoas))
 (test (name compile_lc_anf_nameless_levels))
 (test (name compile_lc_closure_conv_fresh))
+(test (name compile_lc_closure_conv_fresh_pretty))
+(test (name compile_lc_closure_conv_fresh_pretty2))
 (test (name compile_lc_nested_actions))
 (test (name compile_lc_secd))
 (test (name compile_fofl_anf))
