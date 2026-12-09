@@ -35,10 +35,14 @@ module Fresh = struct
       hint : string;
     }
 
+    (** A mutable reference that stores id of the next fresh variable. We allow
+        this to wrap past {!Int.max_int}. Once {!Int.minus_one} is reached, no
+        new ids are available. *)
     let next_id = ref 0
 
     let fresh hint =
       let id = !next_id in
+      if id = Int.minus_one then failwith "overflow";
       incr next_id;
       { id; hint }
 
