@@ -144,8 +144,7 @@ module Clos = struct
   (** Closure convert an expression *)
   let convert (e : Core.expr) : expr =
     (* Recursive helper function with an environment of substitutions that maps
-       captured variables to projections off an environment tuple, while leaving
-       regular parameters alone. *)
+       captured variables to projections off an environment tuple *)
     let rec go (env : expr Local_map.t) (e : Core.expr) : expr =
       match e with
       | Core.Var id ->
@@ -163,7 +162,7 @@ module Clos = struct
           (* Find the variables that the function captures *)
           let fvs = Core.free_vars fun_ |> Core.Local_set.to_list in
 
-          (* A tuple containing the captured variable *)
+          (* A tuple containing the captured variables *)
           let env_tuple = Tuple (fvs |> List.map (fun id -> Var id)) in
 
           (* Translate the body of the function *)
