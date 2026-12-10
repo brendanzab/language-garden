@@ -5,6 +5,11 @@
 *)
 
 
+(** {1 Relative variables} *)
+
+type index = int
+
+
 (** {1 Syntax} *)
 
 type ty =
@@ -15,7 +20,7 @@ type ty =
   | Clos_type of ty * ty                  (** [ t1 -> t2 ] *)
 
 type tm =
-  | Var of int
+  | Var of index
   | Let of string * ty * tm * tm
   | Bool_lit of bool
   | Int_lit of int

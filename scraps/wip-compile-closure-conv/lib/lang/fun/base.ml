@@ -7,6 +7,15 @@
 *)
 
 
+(** {1 Relative variables} *)
+
+type index = int
+type level = int
+
+let index_to_level (size : level) (index : index) : level =
+  size - index - 1
+
+
 (** {1 Syntax} *)
 
 type ty =
@@ -15,7 +24,7 @@ type ty =
   | Fun_type of ty * ty
 
 type tm =
-  | Var of int
+  | Var of index
   | Let of string * ty * tm * tm
   | Bool_lit of bool
   | Int_lit of int
@@ -32,23 +41,24 @@ exception Unbound_name of string
     over the environment (indexed by level), raising an exception if a variable
     is found that is greater than or equal to [size]. *)
 let fvs size tm : bool array =
-  (* Traverse a term, recording any free variables in the supplied bitmask. *)
-  let rec go mask offset =
-    function
-    | Var index when index < offset -> ()
-    | Var index -> Array.set mask (size + offset - index - 1) true
-    | Let (_, _, def, body) -> go mask offset def; go mask (offset + 1) body
-    | Bool_lit _ -> ()
-    | Int_lit _ -> ()
-    | Prim_app (_, args) -> List.iter (go mask offset) args
-    | Fun_lit (_, _, body) -> go mask (offset + 1) body
-    | Fun_app (head, arg) -> go mask offset head; go mask offset arg
-  in
-
   (* Initialise an array to serve as a bitmask over the environment *)
   let mask = Array.make size false in
+
+  (* Traverse a term, recording any free variables in the supplied bitmask. *)
+  let rec go size tm =
+    match tm with
+    | Var index when index_to_level size index >= Array.length mask -> ()
+    | Var index -> Array.set mask (index_to_level size index) true
+    | Let (_, _, def, body) -> go size def; go (size + 1) body
+    | Bool_lit _ -> ()
+    | Int_lit _ -> ()
+    | Prim_app (_, args) -> List.iter (go size) args
+    | Fun_lit (_, _, body) -> go (size + 1) body
+    | Fun_app (head, arg) -> go size head; go size arg
+  in
+
   (* Update the bitmask with the free variables *)
-  go mask 0 tm;
+  go (Array.length mask) tm;
 
   mask
 
