@@ -275,10 +275,8 @@ module Clos = struct
   (** A name hint (for pretty printing) paired with a fresh identifier *)
   and binder = string * Local.t
 
-  (** The code of a function. This is closed - i.e. the expression contains
-      no free variables other than the id of the environment, and the ids of the
-      parameters. This means we can easily lift these to top-level definitions
-      during later stages of compilation. *)
+  (** The code of a function. This does not contain any free variables, so can
+      be easily lifted to the top-level during later stages of compilation. *)
   and code =
     | Code of binder * binder list * expr
 
