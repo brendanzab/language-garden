@@ -37,7 +37,10 @@ module Fresh = struct
 
     (** A mutable reference that stores id of the next fresh variable. We allow
         this to wrap past {!Int.max_int}. Once {!Int.minus_one} is reached, no
-        new ids are available. *)
+        new ids are available.
+
+        This is unlikely to ever happen in batch-compiled programs, but could be
+        an issue if we used this approach in long-running language servers. *)
     let next_id = ref 0
 
     let fresh hint =
