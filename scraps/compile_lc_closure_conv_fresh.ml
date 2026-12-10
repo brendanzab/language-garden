@@ -13,9 +13,14 @@
     like LLVM IR or Wasm. Some examples of what this might look like can be
     found in the following files:
 
-    - misc-llvm-ir/closures.ll
-    - misc-wasm/closures-nested-env.wat
-    - misc-wasm/closures-inline-env.wat
+    - [./misc-llvm-ir/closures.ll]
+    - [./misc-wasm/closures-nested-env.wat]
+    - [./misc-wasm/closures-inline-env.wat]
+
+    {1 Resources}
+
+    - Matt Might. Closure conversion: How to compile lambda.
+      https://matt.might.net/articles/closure-conversion
 *)
 
 (** Create a new namespace of fresh variables *)
