@@ -8,6 +8,7 @@
 (rule (alias runtest) (action (with-accepted-exit-codes 0 (run lli %{dep:hello-write.ll}))))
 (rule (alias runtest) (action (with-accepted-exit-codes 0 (run lli %{dep:point-struct.ll}))))
 (rule (alias runtest) (action (with-accepted-exit-codes 0 (run lli %{dep:point-opaque.ll}))))
+(rule (alias runtest) (action (with-accepted-exit-codes 0 (run lli %{dep:void.ll}))))
 
 ; Select the a version of `hello-fputs-%{system}.ll` for the current system
 ;
