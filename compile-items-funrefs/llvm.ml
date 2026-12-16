@@ -43,8 +43,8 @@ type value_instr =
   | Sub of ty * opr * opr                   (* https://llvm.org/docs/LangRef.html#sub-instruction *)
   | Mul of ty * opr * opr                   (* https://llvm.org/docs/LangRef.html#mul-instruction *)
   | Icmp of icmp_cond * ty * opr * opr      (* https://llvm.org/docs/LangRef.html#icmp-instruction *)
-  | Phi of ty * (opr * Label.t) Iarray.t    (* https://llvm.org/docs/LangRef.html#phi-instruction *)
-  | Call of ty * opr * (ty * opr) Iarray.t  (* https://llvm.org/docs/LangRef.html#call-instruction *)
+  | Phi of ty * (opr * Label.t) list        (* https://llvm.org/docs/LangRef.html#phi-instruction *)
+  | Call of ty * opr * (ty * opr) list      (* https://llvm.org/docs/LangRef.html#call-instruction *)
   (* ... *)
 
 (** Non-terminator instructions *)
@@ -62,13 +62,13 @@ type term_instr =                           (* Terminator instructions  https://
 (** Basic blocks *)
 type block = {
   label : Label.t;
-  instrs : instr Iarray.t;
+  instrs : instr list;
   term : term_instr;
 }
 
 (* Control flow graph of a function *)
 type cfg = {
-  blocks : block Iarray.t;
+  blocks : block list;
 }
 
 (** Linkage types *)
@@ -81,13 +81,13 @@ type linkage =                              (* https://llvm.org/docs/LangRef.htm
 type fun_ = {                               (* https://llvm.org/docs/LangRef.html#functions *)
   linkage : linkage;
   result_ty : ty;
-  params : (ty * Local_id.t) Iarray.t;
+  params : (ty * Local_id.t) list;
   cfg : cfg;
 }
 
 (** Modules *)
 type module_ = {                            (* https://llvm.org/docs/LangRef.html#id2033 *)
-  funs : (Global_id.t * fun_) Iarray.t;
+  funs : (Global_id.t * fun_) list;
 }
 
 (** Output the AST in LLVM’s human readable assembly language representation *)
@@ -103,8 +103,7 @@ module Output_ll : sig
 end = struct
 
   let pp_comma_sep ppf () = Format.fprintf ppf ",@ "
-  let pp_iarray ?pp_sep f list ppf =
-    Format.pp_print_iter Iarray.iter (Fun.flip f) ppf list ?pp_sep
+  let pp_list ?pp_sep f list ppf = Format.pp_print_list (Fun.flip f) ppf list ?pp_sep
 
   let pp_global_id (id : Global_id.t) = Format.dprintf "%s%t" "@" (Global_id.pp id)
   let pp_local_id (id : Local_id.t) = Format.dprintf "%s%t" "%" (Local_id.pp id)
@@ -143,12 +142,12 @@ end = struct
     | Phi (ty, preds) ->
         Format.dprintf "@[<hv 2>@[phi@ %t@]@ %t@]"
           (pp_ty ty)
-          (preds |> pp_iarray pp_pred ~pp_sep:pp_comma_sep)
+          (preds |> pp_list pp_pred ~pp_sep:pp_comma_sep)
     | Call (ty, fn, args) ->
         Format.dprintf "@[call@ %t@ %t(%t)@]"
           (pp_ty ty)
           (pp_opr fn)
-          (args |> pp_iarray pp_arg ~pp_sep:pp_comma_sep)
+          (args |> pp_list pp_arg ~pp_sep:pp_comma_sep)
 
   let pp_term_instr (term : term_instr) =
     match term with
@@ -164,14 +163,14 @@ end = struct
         Format.dprintf "@[  @[<2>@[%t@ =@]@ %t@]@]" (pp_local_id id) (pp_value_instr instr)
 
   let rec pp_block ({ label; instrs; term } : block) =
-    if Iarray.length instrs = 0 then
+    if List.is_empty instrs then
       Format.dprintf "%t:@,%t"
         (Label.pp label)
         (pp_term_instr term)
     else
       Format.dprintf "%t:@,%t@,%t"
         (Label.pp label)
-        (instrs |> pp_iarray pp_instr)
+        (instrs |> pp_list pp_instr)
         (pp_term_instr term)
 
   let pp_linkage (linkage : linkage) =
@@ -189,11 +188,11 @@ end = struct
         | linkage -> Format.dprintf "%t@ " (pp_linkage linkage))
       (pp_ty result_ty)
       (pp_global_id id)
-      (pp_iarray pp_param params ~pp_sep:pp_comma_sep)
-      (cfg.blocks |> pp_iarray pp_block)
+      (pp_list pp_param params ~pp_sep:pp_comma_sep)
+      (cfg.blocks |> pp_list pp_block)
 
   let pp_module ({ funs } : module_) =
-    funs |> pp_iarray pp_fun ~pp_sep:Format.pp_print_newline
+    funs |> pp_list pp_fun ~pp_sep:Format.pp_print_newline
 
 end
 
@@ -251,7 +250,7 @@ module Output_dot = struct
     Printf.fprintf out "\n";
 
     (* Functions *)
-    funs |> Iarray.iter begin fun (id, { result_ty; params; cfg }) ->
+    funs |> List.iter begin fun (id, { result_ty; params; cfg }) ->
       Printf.fprintf out "  subgraph \"%s\" {\n" (Global_id.to_string id);
 
       (* Function signature *)
@@ -261,7 +260,7 @@ module Output_dot = struct
         (Output_ll.pp_ty result_ty |> Format.asprintf "%t")
         (Output_ll.pp_global_id id |> Format.asprintf "%t")
         (fun out ->
-          params |> Iarray.iteri begin fun i (ty, id) ->
+          params |> List.iteri begin fun i (ty, id) ->
             if i <> 0 then Printf.fprintf out ", ";
             Printf.fprintf out "%s %s"
               (Output_ll.pp_ty ty |> Format.asprintf "%t")
@@ -272,7 +271,7 @@ module Output_dot = struct
       Printf.fprintf out "    cluster=true;\n";
 
       (* Control flow graph *)
-      cfg.blocks |> Iarray.iter begin fun block ->
+      cfg.blocks |> List.iter begin fun block ->
         pp_block id block out;
       end;
 

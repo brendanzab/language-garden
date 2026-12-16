@@ -36,8 +36,8 @@ module rec Expr : sig
 
   (** Computation expressions *)
   and comp =
-    | Item of Item_name.t * atom Iarray.t * Ty.t
-    | Prim of Prim.Op.t * atom Iarray.t
+    | Item of Item_name.t * atom list * Ty.t
+    | Prim of Prim.Op.t * atom list
     | Atom of atom
 
   (** Atomic expressions *)
@@ -78,7 +78,7 @@ module Item = struct
 
   type t =
     | Val of vis * Ty.t * Expr.t
-    | Fun of vis * (Local_id.t * Ty.t) Iarray.t * Ty.t * Expr.t
+    | Fun of vis * (Local_id.t * Ty.t) list * Ty.t * Expr.t
 
 end
 
@@ -130,13 +130,13 @@ end = struct
           begin match Item_map.find id items, args with
           | Item.Fun (_, params, _, body), args ->
               let eval_arg (id, _) arg = id, eval_atom locals arg in
-              let args = Seq.map2 eval_arg (Iarray.to_seq params) (Iarray.to_seq args) in
+              let args = Seq.map2 eval_arg (List.to_seq params) (List.to_seq args) in
               eval_expr joins (Local_map.add_seq args locals) body
           | _ -> failwith "Expr.eval_comp"
           end
       | Expr.Prim (op, args) ->
           let args =
-            args |> Iarray.map @@ fun arg ->
+            args |> List.map @@ fun arg ->
               match eval_atom locals arg with
               | Bool bool -> Prim.Value.Bool bool
               | I32 int -> Prim.Value.I32 int
@@ -183,10 +183,10 @@ end = struct
     | Expr.Bool false -> Format.dprintf "false"
     | Expr.I32 int -> Format.dprintf "%li" int
 
-  let pp_args (args : Expr.atom Iarray.t) (ppf : Format.formatter) =
+  let pp_args (args : Expr.atom list) (ppf : Format.formatter) =
     (* TODO: trailing comma *)
     let pp_sep ppf () = Format.fprintf ppf ",@ " in
-    Format.pp_print_iter Iarray.iter (Fun.flip pp_atom) ppf args ~pp_sep
+    Format.pp_print_list (Fun.flip pp_atom) ppf args ~pp_sep
 
   let pp_comp (expr : Expr.comp) =
     match expr with
@@ -230,13 +230,13 @@ end = struct
     | Expr.Return expr ->
         pp_comp expr
 
-  let pp_params (args : (Local_id.t * Ty.t) Iarray.t) (ppf : Format.formatter) =
+  let pp_params (args : (Local_id.t * Ty.t) list) (ppf : Format.formatter) =
     (* TODO: trailing comma *)
     let pp_sep ppf () = Format.fprintf ppf ",@ " in
     let pp_param ppf (id, ty) =
       Format.fprintf ppf "%t@ :@ %t" (Local_id.pp id) (pp_ty ty)
     in
-    Format.pp_print_iter Iarray.iter pp_param ppf args ~pp_sep
+    Format.pp_print_list pp_param ppf args ~pp_sep
 
   let pp_vis (vis : Item.vis) =
     match vis with

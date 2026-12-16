@@ -9,7 +9,7 @@ module Ty = struct
   type t =
     | Bool
     | I32
-    | Fun of t Iarray.t * t
+    | Fun of t list * t
 
   let of_prim (ty : Prim.Ty.t) : t =
     match ty with
@@ -24,11 +24,11 @@ module rec Expr : sig
     | Item of Item_name.t * Ty.t
     | Var of Local.Index.t * Ty.t
     | Let of def * t
-    | Fun_app of t * t Iarray.t
+    | Fun_app of t * t list
     | Bool of bool
     | Bool_if of t * t * t
     | I32 of int32
-    | Prim of Prim.Op.t * t Iarray.t
+    | Prim of Prim.Op.t * t list
 
   and def = string option * Ty.t * t
   and param = string option * Ty.t
@@ -65,7 +65,7 @@ module Item = struct
 
   type t =
     | Val of vis * Ty.t * Expr.t
-    | Fun of vis * (string option * Ty.t) Iarray.t * Ty.t * Expr.t
+    | Fun of vis * (string option * Ty.t) list * Ty.t * Expr.t
 
 end
 
@@ -106,7 +106,7 @@ end = struct
     | Expr.Fun_app (head, args) ->
         begin match eval_expr items locals head with
         | Item (Item.Fun (_, _, _, body)) ->
-            let env = Iarray.to_seq args |> Seq.map (eval_expr items locals) |> Local.Env.of_seq in
+            let env = args |> List.map (eval_expr items locals) |> Local.Env.of_list in
             eval_expr items env body
         | _ -> failwith "Expr.eval"
         end
@@ -120,7 +120,7 @@ end = struct
     | Expr.I32 int -> I32 int
     | Expr.Prim (op, args) ->
         let args =
-          args |> Iarray.map @@ fun arg ->
+          args |> List.map @@ fun arg ->
             match eval_expr items locals arg with
             | Bool bool -> Prim.Value.Bool bool
             | I32 int -> Prim.Value.I32 int
@@ -147,7 +147,7 @@ end = struct
     | Ty.Fun (param_tys, result_ty) ->
         Format.dprintf "@[fun@ (%t)@ ->@]@ %t"
           (fun ppf ->
-            Format.pp_print_iter Iarray.iter (Fun.flip pp_ty) ppf param_tys
+            Format.pp_print_list (Fun.flip pp_ty) ppf param_tys
               ~pp_sep:(fun ppf () -> Format.fprintf ppf ",@ "))
           (pp_ty result_ty)
     | ty -> pp_atomic_ty ty

@@ -33,8 +33,8 @@ end = struct
             k (Anf.Expr.Atom (Item (id, ty)))
 
         | Core.Expr.Item (id, Some args, ty) ->
-            let@ args = go_named_exprs local_ids "arg" (Iarray.to_list args) in
-            k (Anf.Expr.Item (id, Iarray.of_list args, ty))
+            let@ args = go_named_exprs local_ids "arg" args in
+            k (Anf.Expr.Item (id, args, ty))
 
         | Core.Expr.Var (index, ty) ->
             k (Anf.Expr.Atom (Var (Core.Local.Env.lookup index local_ids, ty)))
@@ -66,8 +66,8 @@ end = struct
             k (Anf.Expr.Atom (I32 int))
 
         | Core.Expr.Prim (op, args) ->
-            let@ args = go_named_exprs local_ids "arg" (Iarray.to_list args) in
-            k (Anf.Expr.Prim (op, Iarray.of_list args))
+            let@ args = go_named_exprs local_ids "arg" args in
+            k (Anf.Expr.Prim (op, args))
 
     and go_named_expr local_ids (name : string) (expr : Core.Expr.t) : Anf.Expr.atom k k =
       fun k ->
@@ -105,8 +105,8 @@ end = struct
 
     | Core.Item.Fun (vis, params, ty, body) ->
         let param_id name = fresh_local_id (Option.value name ~default:"_") in
-        let params = params |> Iarray.map (Pair.map_fst param_id) in
-        let local_env = Iarray.to_seq params |> Seq.map Pair.fst |> Core.Local.Env.of_seq in
+        let params = params |> List.map (Pair.map_fst param_id) in
+        let local_env = params |> List.map Pair.fst |> Core.Local.Env.of_list in
         Anf.Item.Fun (vis, params, ty, translate_expr local_env body ~fresh_local_id)
 
   let translate_module (mod_ : Core.Module.t) : Anf.Module.t =

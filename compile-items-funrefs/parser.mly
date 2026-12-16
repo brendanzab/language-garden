@@ -35,7 +35,7 @@ let main :=
 
 let ty :=
 | "fun"; "("; tys = trailing_list(",", spanned(ty)); ")"; "->"; ty = spanned(ty);
-    { Surface.Ty.Fun (Iarray.of_list tys, ty) }
+    { Surface.Ty.Fun (tys, ty) }
 | atomic_ty
 
 let atomic_ty :=
@@ -78,7 +78,7 @@ let app_tm :=
 | "-"; tm = spanned(atomic_tm);
     { Surface.Expr.Prefix (`Neg, tm) }
 | tm = spanned(app_tm); "("; args = trailing_list(",", spanned(tm)); ")";
-    { Surface.Expr.App (tm, Iarray.of_list args) }
+    { Surface.Expr.App (tm, args) }
 | atomic_tm
 
 let atomic_tm :=
@@ -87,7 +87,7 @@ let atomic_tm :=
 | n = spanned(NAME);
     { Surface.Expr.Name n }
 | n = spanned(PRIM); "("; args = trailing_list(",", spanned(tm)); ")";
-    { Surface.Expr.Prim (n, Iarray.of_list args) }
+    { Surface.Expr.Prim (n, args) }
 | i = INT;
     { Surface.Expr.Int i }
 
@@ -104,7 +104,7 @@ let item :=
     { Surface.Item.Val (vis, n, ty, tm) }
 | vis = vis; "fun"; n = spanned(NAME); "("; params = trailing_list(",", param); ")";
   ":"; ty = spanned(ty); ":="; tm = spanned(tm);
-    { Surface.Item.Fun (vis, n, Iarray.of_list params, ty, tm) }
+    { Surface.Item.Fun (vis, n, params, ty, tm) }
 
 
 (* Modules *)

@@ -30,8 +30,8 @@ module Ctx : sig
     [`Module] t ->
     Llvm.linkage ->
     Llvm.ty ->
-    (Llvm.ty * string option) Iarray.t ->
-    ([`Module | `Cfg] t -> Llvm.Local_id.t Iarray.t -> unit) ->
+    (Llvm.ty * string option) list ->
+    ([`Module | `Cfg] t -> Llvm.Local_id.t list -> unit) ->
     Llvm.fun_def
 
   (** Module-level operations *)
@@ -86,10 +86,8 @@ end = struct
     current_instrs = Dynarray.create ();
   }
 
-  let take_iarray xs =
-    (* NOTE: Use [Dynarray.to_iarray] when moving to OCaml 5.6.
-       See: https://github.com/ocaml/ocaml/pull/14693 *)
-    let old_xs = Iarray.init (Dynarray.length xs) (Dynarray.get xs) in
+  let take_list xs =
+    let old_xs = Dynarray.to_list xs in
     Dynarray.clear xs;
     old_xs
 
@@ -127,7 +125,7 @@ end = struct
 
   let close_block (ctx : [> `Cfg] t) (term : Llvm.term_instr) =
     let label = current_label ctx in
-    let instrs = take_iarray ctx.current_instrs in
+    let instrs = take_list ctx.current_instrs in
     emit_block ctx Llvm.{ label; instrs; term };
 
     (* Reset the current block *)
@@ -135,22 +133,22 @@ end = struct
     Dynarray.clear ctx.current_instrs
 
   let build_module (ctx : [`Module] t) = Llvm.{
-    fun_decls = take_iarray ctx.fun_decls;
-    fun_defs = take_iarray ctx.fun_defs;
+    fun_decls = take_list ctx.fun_decls;
+    fun_defs = take_list ctx.fun_defs;
   }
 
   let build_fun_def
     (ctx : [`Module] t)
     (linkage : Llvm.linkage)
     (result_ty : Llvm.ty)
-    (params : (Llvm.ty * string option) Iarray.t)
-    (f : [`Module | `Cfg] t -> Llvm.Local_id.t Iarray.t -> unit)
+    (params : (Llvm.ty * string option) list)
+    (f : [`Module | `Cfg] t -> Llvm.Local_id.t list -> unit)
   : Llvm.fun_def =
     let ctx = (ctx :> [`Module | `Cfg] t) in
 
     (* Create fresh ids for the parameter names *)
-    let param_ids = params |> Iarray.map (fun (_, n) -> fresh_local_id ctx (Option.value n ~default:"_")) in
-    let params = Iarray.map2 (fun (ty, _) id -> ty, Some id) params param_ids in
+    let param_ids = params |> List.map (fun (_, n) -> fresh_local_id ctx (Option.value n ~default:"_")) in
+    let params = List.map2 (fun (ty, _) id -> ty, Some id) params param_ids in
 
     (* Construct the control flow graph *)
     let cfg =
@@ -158,7 +156,7 @@ end = struct
       f ctx param_ids;
       ensure_closed ctx;
 
-      Llvm.{ blocks = take_iarray ctx.blocks }
+      Llvm.{ blocks = take_list ctx.blocks }
     in
 
     Label_supply.reset ctx.label_supply;
@@ -183,11 +181,11 @@ let size_of (ty : Llvm.ty) : int =
   | Llvm.I64 -> 8
   | Llvm.Ptr -> 8   (* Assume 64-bit pointers *)
 
-let size_of_fields (tys : Llvm.ty Iarray.t) : int =
-  Iarray.fold_left (fun acc ty -> acc + size_of ty) 0 tys
+let size_of_fields (tys : Llvm.ty list) : int =
+  List.fold_left (fun acc ty -> acc + size_of ty) 0 tys
 
-let offset_of (tys : Llvm.ty Iarray.t) (index : int) =
-  size_of_fields (Iarray.sub tys ~pos:0 ~len:index)
+let offset_of (tys : Llvm.ty list) (index : int) =
+  size_of_fields (List.take index tys)
 
 
 (** Translation *)
@@ -230,7 +228,7 @@ let translate_expr
     match expr with
     | Core.Expr.Item (name, ty) ->
         begin match Core.Item_map.find name item_env with
-        | Val item_id -> Ctx.assign_instr ctx result_name Llvm.(Call (translate_ty ty, Global item_id, [||]))
+        | Val item_id -> Ctx.assign_instr ctx result_name Llvm.(Call (translate_ty ty, Global item_id, []))
         | Fun item_id -> Llvm.Global item_id
         end
 
@@ -244,26 +242,26 @@ let translate_expr
     | Core.Expr.Fun_app (fun_, args) ->
         let result_ty, param_tys =
           match Core.Expr.ty_of fun_ with
-          | Fun (param_tys, ty) -> translate_ty ty, param_tys |> Iarray.map translate_ty
+          | Fun (param_tys, ty) -> translate_ty ty, param_tys |> List.map translate_ty
           | _ -> failwith "function type expected"
         in
         let fun_ = go_expr local_env "fun" fun_ in
-        let args = args |> Iarray.map (go_expr local_env "arg") in
-        Ctx.assign_instr ctx result_name Llvm.(Call (result_ty, fun_, Iarray.combine param_tys args))
+        let args = args |> List.map (go_expr local_env "arg") in
+        Ctx.assign_instr ctx result_name Llvm.(Call (result_ty, fun_, List.combine param_tys args))
 
     | Core.Expr.Tuple elems ->
-        let elem_tys = elems |> Iarray.map (fun ty -> translate_ty (Core.Expr.ty_of ty)) in
+        let elem_tys = elems |> List.map (fun ty -> translate_ty (Core.Expr.ty_of ty)) in
 
         (* Allocate space for the tuple *)
         let malloc = Llvm.Global (Lazy.force malloc) in
         let size = Int32.of_int (size_of_fields elem_tys) in
-        let tuple = Ctx.assign_instr ctx result_name Llvm.(Call (Ptr, malloc, [|I32, I32 size|])) in
+        let tuple = Ctx.assign_instr ctx result_name Llvm.(Call (Ptr, malloc, [I32, I32 size])) in
 
         (* Initialise elements of the tuple in the allocated space *)
-        elem_tys |> Iarray.iteri begin fun i ty ->
-          let elem = go_expr local_env "elem" (Iarray.get elems i) in
+        elem_tys |> List.iteri begin fun i ty ->
+          let elem = go_expr local_env "elem" (List.nth elems i) in
           let elem_offset = Int32.of_int (offset_of elem_tys i) in
-          let elem_ptr = assign_gep "elem.dst" Llvm.I8 tuple [|I32, I32 elem_offset|] in
+          let elem_ptr = assign_gep "elem.dst" Llvm.I8 tuple [I32, I32 elem_offset] in
           Ctx.command_instr ctx Llvm.(Store (ty, elem, elem_ptr));
         end;
 
@@ -273,7 +271,7 @@ let translate_expr
     | Core.Expr.Tuple_proj (tuple, index) ->
         let elem_tys =
           match Core.Expr.ty_of tuple with
-          | Tuple elem_tys -> elem_tys |> Iarray.map translate_ty
+          | Tuple elem_tys -> elem_tys |> List.map translate_ty
           | _ -> failwith "tuple type expected"
         in
 
@@ -281,8 +279,8 @@ let translate_expr
 
         (* Get the pointer to the projected element *)
         let elem_offset = Int32.of_int (offset_of elem_tys index) in
-        let elem_ptr = assign_gep (result_name ^ ".ptr") Llvm.I8 tuple [|I32, I32 elem_offset|] in
-        let elem_ty = Iarray.get elem_tys index in
+        let elem_ptr = assign_gep (result_name ^ ".ptr") Llvm.I8 tuple [I32, I32 elem_offset] in
+        let elem_ty = List.nth elem_tys index in
 
         (* Load the value from the pointer*)
         Ctx.assign_instr ctx result_name Llvm.(Load (elem_ty, elem_ptr))
@@ -316,21 +314,21 @@ let translate_expr
            variable using a phi-node. *)
         Ctx.start_block ctx end_label;
         let result_ty = translate_ty (Core.Expr.ty_of expr) in
-        Ctx.assign_instr ctx result_name Llvm.(Phi (result_ty, [|
+        Ctx.assign_instr ctx result_name Llvm.(Phi (result_ty, [
           true_result, true_end_label;
           false_result, false_end_label;
-        |]))
+        ]))
 
     | Core.Expr.I32 i -> Llvm.I32 i
 
     | Core.Expr.Prim (op, args) ->
-        begin match op, args |> Iarray.map (go_expr local_env "arg") with
-        | Prim.Op.Bool_eq, [|x; y|] -> Ctx.assign_instr ctx result_name Llvm.(Icmp (Eq, I1, x, y))
-        | Prim.Op.I32_eq, [|x; y|] -> Ctx.assign_instr ctx result_name Llvm.(Icmp (Eq, I32, x, y))
-        | Prim.Op.I32_add, [|x; y|] -> Ctx.assign_instr ctx result_name Llvm.(Add (I32, x, y))
-        | Prim.Op.I32_sub, [|x; y|] -> Ctx.assign_instr ctx result_name Llvm.(Sub (I32, x, y))
-        | Prim.Op.I32_mul, [|x; y|] -> Ctx.assign_instr ctx result_name Llvm.(Mul (I32, x, y))
-        | Prim.Op.I32_neg, [|x|] -> Ctx.assign_instr ctx result_name Llvm.(Sub (I32, I32 0l, x))
+        begin match op, args |> List.map (go_expr local_env "arg") with
+        | Prim.Op.Bool_eq, [x; y] -> Ctx.assign_instr ctx result_name Llvm.(Icmp (Eq, I1, x, y))
+        | Prim.Op.I32_eq, [x; y] -> Ctx.assign_instr ctx result_name Llvm.(Icmp (Eq, I32, x, y))
+        | Prim.Op.I32_add, [x; y] -> Ctx.assign_instr ctx result_name Llvm.(Add (I32, x, y))
+        | Prim.Op.I32_sub, [x; y] -> Ctx.assign_instr ctx result_name Llvm.(Sub (I32, x, y))
+        | Prim.Op.I32_mul, [x; y] -> Ctx.assign_instr ctx result_name Llvm.(Mul (I32, x, y))
+        | Prim.Op.I32_neg, [x] -> Ctx.assign_instr ctx result_name Llvm.(Sub (I32, I32 0l, x))
         | _, _ -> Format.kasprintf failwith "mismatched arity for %t" (Prim.Op.pp op)
         end
   in
@@ -342,16 +340,16 @@ let translate_fun
   (ctx : [> `Module] Ctx.t)
   (item_env : item_decl Core.Item_map.t)
   (vis : Core.Item.vis)
-  (params : Core.Expr.param Iarray.t)
+  (params : Core.Expr.param list)
   (result_ty : Core.Ty.t)
   (expr : Core.Expr.t)
 : Llvm.fun_def =
   let linkage = translate_vis vis in
   let result_ty = translate_ty result_ty in
-  let params = params |> Iarray.map @@ fun (name, ty) -> translate_ty ty, name in
+  let params = params |> List.map @@ fun (name, ty) -> translate_ty ty, name in
 
   Ctx.build_fun_def ctx linkage result_ty params @@ fun ctx param_ids ->
-    let local_env = Iarray.to_seq param_ids |> Seq.map (fun id -> Llvm.Local id) |> Core.Local.Env.of_seq in
+    let local_env = param_ids |> List.map (fun id -> Llvm.Local id) |> Core.Local.Env.of_list in
     let result = translate_expr ctx item_env local_env "result" expr ~malloc in
     Ctx.close_block ctx (Ret (result_ty, result)) |> ignore
 
@@ -372,7 +370,7 @@ let translate_module (mod_ : Core.Module.t) : Llvm.module_ =
     Ctx.emit_fun_decl ctx name Llvm.{
       linkage = Llvm.External;
       result_ty = Ptr;
-      params = [|I64, None|];   (* Assume 64 bits *)
+      params = [I64, None];   (* Assume 64 bits *)
     };
     name
   end in
@@ -381,7 +379,7 @@ let translate_module (mod_ : Core.Module.t) : Llvm.module_ =
   item_env |> Core.Item_map.iter begin fun name item_decl ->
     match Core.Item_map.find name mod_, item_decl with
     | Core.Item.Val (vis, ty, body), Val id ->
-        Ctx.emit_fun_def ctx id (translate_fun ctx item_env vis [||] ty body ~malloc);
+        Ctx.emit_fun_def ctx id (translate_fun ctx item_env vis [] ty body ~malloc);
     | Core.Item.Fun (vis, params, result_ty, body), Fun id ->
         Ctx.emit_fun_def ctx id (translate_fun ctx item_env vis params result_ty body ~malloc);
     | _, _ ->

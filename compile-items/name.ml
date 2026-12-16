@@ -91,7 +91,7 @@ module Debruijn = struct
       val extend : 'a -> 'a t -> 'a t
       val lookup : Index.t -> 'a t -> 'a
       val find_index : ('a -> bool) -> 'a t -> Index.t option
-      val of_seq : 'a Seq.t -> 'a t
+      val of_list : 'a list -> 'a t
 
     end
 
@@ -113,7 +113,7 @@ module Debruijn = struct
       let extend x env = x :: env
       let lookup i env = List.nth env i
       let find_index = List.find_index
-      let of_seq = List.of_seq
+      let of_list env = env
 
     end
 

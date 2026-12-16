@@ -43,8 +43,8 @@ module Expr = struct
     data Spanned.t
 
   and data =
-    | Name of string Spanned.t * t Iarray.t option
-    | Prim of string Spanned.t * t Iarray.t
+    | Name of string Spanned.t * t list option
+    | Prim of string Spanned.t * t list
     | Let of def * t
     | Ann of t * Ty.t
     | Int of string
@@ -62,7 +62,7 @@ module Item = struct
 
   type t =
     | Val of [`Pub] option * binder * Ty.t * Expr.t
-    | Fun of [`Pub] option * binder * Expr.param Iarray.t * Ty.t * Expr.t
+    | Fun of [`Pub] option * binder * Expr.param list * Ty.t * Expr.t
 
   and binder =
     string Spanned.t
@@ -113,7 +113,7 @@ end = struct
 
     type item_decl =
       | Val of Core.Ty.t
-      | Fun of Core.Ty.t iarray * Core.Ty.t
+      | Fun of Core.Ty.t list * Core.Ty.t
 
     val empty : t
 
@@ -132,7 +132,7 @@ end = struct
 
     type item_decl =
       | Val of Core.Ty.t
-      | Fun of Core.Ty.t Iarray.t * Core.Ty.t
+      | Fun of Core.Ty.t list * Core.Ty.t
 
     type t = {
       item_decls : item_decl Core.Item_map.t;
@@ -211,8 +211,8 @@ end = struct
     | Expr.Name (name, args) ->
         begin match Env.lookup env name.data, args with
         | Some (`Item (name, Val ty)), None -> Core.Expr.Item (name, None, ty), ty
-        | Some (`Item (name, Fun (params, ty))), Some args when Iarray.length params = Iarray.length args ->
-            Core.Expr.Item (name, Some (Iarray.map2 (check_expr env) args params), ty), ty
+        | Some (`Item (name, Fun (params, ty))), Some args when List.(length params = length args) ->
+            Core.Expr.Item (name, Some (List.map2 (check_expr env) args params), ty), ty
         | Some (`Expr (expr, ty)), None -> expr, ty
         | Some _, Some _ -> error name.span "mismatched arity"
         | Some _, None -> error name.span "unexpected arguments"
@@ -221,9 +221,9 @@ end = struct
 
     | Expr.Prim (name, args) ->
         begin match Prim.Op.lookup name.data |> Option.map (fun op -> op, Prim.Op.ty op) with
-        | Some (op, (param_tys, ty)) when Iarray.length param_tys = Iarray.length args ->
-            let param_tys = Iarray.map Core.Ty.of_prim param_tys in
-            Core.Expr.Prim (op, Iarray.map2 (check_expr env) args param_tys), Core.Ty.of_prim ty
+        | Some (op, (param_tys, ty)) when List.(length param_tys = length args) ->
+            let param_tys = List.map Core.Ty.of_prim param_tys in
+            Core.Expr.Prim (op, List.map2 (check_expr env) args param_tys), Core.Ty.of_prim ty
         | Some _ -> error name.span "mismatched arity"
         | None -> error name.span "unknown primitive operation `#%s`" name.data
         end
@@ -256,8 +256,8 @@ end = struct
         let expr2, ty2 = infer_expr env expr2 in
         unify_tys expr.span ~found:ty2 ~expected:ty1;
         begin match ty1 with
-        | Core.Ty.Bool -> Core.Expr.Prim (Prim.Op.Bool_eq, [|expr1; expr2|]), Core.Ty.Bool
-        | Core.Ty.I32 -> Core.Expr.Prim (Prim.Op.I32_eq, [|expr1; expr2|]), Core.Ty.Bool
+        | Core.Ty.Bool -> Core.Expr.Prim (Prim.Op.Bool_eq, [expr1; expr2]), Core.Ty.Bool
+        | Core.Ty.I32 -> Core.Expr.Prim (Prim.Op.I32_eq, [expr1; expr2]), Core.Ty.Bool
         end
 
     | Expr.Infix ((`Add | `Sub | `Mul) as op, expr1, expr2) ->
@@ -269,11 +269,11 @@ end = struct
         in
         let expr1 = check_expr env expr1 Core.Ty.I32 in
         let expr2 = check_expr env expr2 Core.Ty.I32 in
-        Core.Expr.Prim (op, [|expr1; expr2|]), Core.Ty.I32
+        Core.Expr.Prim (op, [expr1; expr2]), Core.Ty.I32
 
     | Expr.Prefix (`Neg, expr) ->
         let expr = check_expr env expr Core.Ty.I32 in
-        Core.Expr.Prim (Prim.Op.I32_neg, [|expr|]), Core.Ty.I32
+        Core.Expr.Prim (Prim.Op.I32_neg, [expr]), Core.Ty.I32
 
   and check_expr (env : Env.t) (expr : Expr.t) (ty : Core.Ty.t) : Core.Expr.t =
     match expr.data with
@@ -322,7 +322,7 @@ end = struct
       | Item.Fun (_, _, params, ty, _) ->
           let params =
             let seen = Dynarray.create () in
-            params |> Iarray.map @@ fun (name, ty : Expr.param) ->
+            params |> List.map @@ fun (name, ty : Expr.param) ->
               match name.data with
               | Some n when Dynarray.mem n seen -> error name.span "parameter name already used"
               | Some n -> Dynarray.add_last seen n; check_ty ty
@@ -335,8 +335,8 @@ end = struct
       | Item.Val (vis, _, _, expr), Some (name, Env.Val ty) ->
           name, Core.Item.Val (elab_vis vis, ty, check_expr env expr ty)
       | Item.Fun (vis, _, params, _, expr), Some (name, Env.Fun (param_tys, ty)) ->
-          let params = Iarray.map2 (fun (name, _ : Expr.param) ty -> name.data, ty) params param_tys in
-          let env = Iarray.fold_right (fun (name, ty) env -> Env.add_local env name ty) params env in
+          let params = List.map2 (fun (name, _ : Expr.param) ty -> name.data, ty) params param_tys in
+          let env = List.fold_right (fun (name, ty) env -> Env.add_local env name ty) params env in
           let expr = check_expr env expr ty in
           name, Core.Item.Fun (elab_vis vis, params, ty, expr)
       | _, _ ->

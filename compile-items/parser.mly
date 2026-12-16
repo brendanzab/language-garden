@@ -77,9 +77,9 @@ let atomic_tm :=
 | n = spanned(NAME);
     { Surface.Expr.Name (n, None) }
 | n = spanned(NAME); "("; args = trailing_list(",", spanned(tm)); ")";
-    { Surface.Expr.Name (n, Some (Iarray.of_list args)) }
+    { Surface.Expr.Name (n, Some args) }
 | n = spanned(PRIM); "("; args = trailing_list(",", spanned(tm)); ")";
-    { Surface.Expr.Prim (n, Iarray.of_list args) }
+    { Surface.Expr.Prim (n, args) }
 | i = INT;
     { Surface.Expr.Int i }
 
@@ -96,7 +96,7 @@ let item :=
     { Surface.Item.Val (vis, n, ty, tm) }
 | vis = vis; "fun"; n = spanned(NAME); "("; params = trailing_list(",", param); ")";
   ":"; ty = spanned(ty); ":="; tm = spanned(tm);
-    { Surface.Item.Fun (vis, n, Iarray.of_list params, ty, tm) }
+    { Surface.Item.Fun (vis, n, params, ty, tm) }
 
 
 (* Modules *)

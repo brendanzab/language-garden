@@ -3,10 +3,6 @@
 module Local_supply = Name.Supply (Wasm.Local_id)
 module Func_supply = Name.Supply (Wasm.Func_id)
 
-(* NOTE: Replace with [Dynarray.to_iarray] when moving to OCaml 5.6.
-    See: https://github.com/ocaml/ocaml/pull/14693 *)
-let make_iarray xs =
-  Iarray.init (Dynarray.length xs) (Dynarray.get xs)
 
 let translate_ty (ty : Core.Ty.t) : Wasm.value_type =
   match ty with
@@ -19,14 +15,14 @@ let translate_expr
   (item_env : Wasm.Func_id.t Core.Item_map.t)
   (local_env : Wasm.Local_id.t Core.Local.Env.t)
   (expr : Core.Expr.t)
-: Wasm.local Iarray.t * Wasm.expr =
+: Wasm.local List.t * Wasm.expr =
   let locals = Dynarray.create () in
   let instrs = Dynarray.create () in
 
   let rec go_expr ~tail_call instrs local_env expr =
     match expr with
     | Core.Expr.Item (name, args, _) ->
-        Option.value args ~default:[||] |> Iarray.iter (go_expr instrs local_env ~tail_call:false);
+        Option.value args ~default:[] |> List.iter (go_expr instrs local_env ~tail_call:false);
         begin match enable_tail_call && tail_call with
         | true -> Dynarray.add_last instrs (Wasm.Return_call (Core.Item_map.find name item_env));
         | false -> Dynarray.add_last instrs (Wasm.Call (Core.Item_map.find name item_env));
@@ -55,8 +51,8 @@ let translate_expr
 
         Dynarray.add_last instrs (Wasm.If (
           translate_ty (Core.Expr.ty_of expr),
-          make_iarray instrs2,
-          make_iarray instrs3
+          Dynarray.to_list instrs2,
+          Dynarray.to_list instrs3
         ));
 
     | Core.Expr.I32 i -> Dynarray.add_last instrs (Wasm.I32_const i)
@@ -66,7 +62,7 @@ let translate_expr
         | Prim.Op.I32_neg -> Dynarray.add_last instrs (Wasm.I32_const 0l);
         | _ -> ()
         end;
-        args |> Iarray.iter (go_expr instrs local_env ~tail_call:false);
+        args |> List.iter (go_expr instrs local_env ~tail_call:false);
         begin match op with
         | Prim.Op.Bool_eq -> Dynarray.add_last instrs Wasm.I32_eq;
         | Prim.Op.I32_eq -> Dynarray.add_last instrs Wasm.I32_eq;
@@ -79,28 +75,28 @@ let translate_expr
 
   go_expr instrs local_env expr ~tail_call:enable_tail_call;
 
-  make_iarray locals, make_iarray instrs
+  Dynarray.to_list locals, Dynarray.to_list instrs
 
 let translate_fun
   ~(enable_tail_call : bool)
   (item_env : Wasm.Func_id.t Core.Item_map.t)
   (id : Wasm.Func_id.t)
-  (params : Core.Expr.param Iarray.t)
+  (params : Core.Expr.param List.t)
   (result_ty : Core.Ty.t)
   (body : Core.Expr.t)
 : Wasm.func =
   let fresh_local_id = Local_supply.(fresh (create ())) in
 
   let param_id name = fresh_local_id (Option.value name ~default:"_") in
-  let params = params |> Iarray.map (Pair.map param_id translate_ty) in
+  let params = params |> List.map (Pair.map param_id translate_ty) in
   let result_ty = translate_ty result_ty in
 
   let locals, body =
-    let local_env = Iarray.to_seq params |> Seq.map Pair.fst |> Core.Local.Env.of_seq in
+    let local_env = params |> List.map Pair.fst |> Core.Local.Env.of_list in
     translate_expr item_env local_env body ~enable_tail_call ~fresh_local_id
   in
 
-  Wasm.{ id; params; results = [|result_ty|]; locals; body }
+  Wasm.{ id; params; results = [result_ty]; locals; body }
 
 let translate_module ~(enable_tail_call : bool) (mod_ : Core.Module.t) : Wasm.module_ =
   (* Arrays to store exports and functions *)
@@ -124,7 +120,7 @@ let translate_module ~(enable_tail_call : bool) (mod_ : Core.Module.t) : Wasm.mo
     *)
     | Core.Item.Val (vis, ty, body) ->
         if vis = Pub then Dynarray.add_last exports (Core.Item_name.to_string name, Wasm.Func id);
-        Dynarray.add_last funcs (translate_fun item_env id [||] ty body ~enable_tail_call)
+        Dynarray.add_last funcs (translate_fun item_env id [] ty body ~enable_tail_call)
 
     | Core.Item.Fun (vis, params, ty, body) ->
         if vis = Pub then Dynarray.add_last exports (Core.Item_name.to_string name, Wasm.Func id);
@@ -132,6 +128,6 @@ let translate_module ~(enable_tail_call : bool) (mod_ : Core.Module.t) : Wasm.mo
   end;
 
   Wasm.{
-    exports = make_iarray exports;
-    funcs = make_iarray funcs;
+    exports = Dynarray.to_list exports;
+    funcs = Dynarray.to_list funcs;
   }

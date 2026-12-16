@@ -26,23 +26,23 @@ module Op = struct
     | I32_mul
     | I32_neg
 
-  let ty (op : t) : Ty.t Iarray.t * Ty.t =
+  let ty (op : t) : Ty.t list * Ty.t =
     match op with
-    | Bool_eq -> Ty.[|Bool; Bool|], Ty.Bool
-    | I32_eq -> Ty.[|I32; I32|], Ty.Bool
-    | I32_add -> Ty.[|I32; I32|], Ty.I32
-    | I32_sub -> Ty.[|I32; I32|], Ty.I32
-    | I32_mul -> Ty.[|I32; I32|], Ty.I32
-    | I32_neg -> Ty.[|I32|], Ty.I32
+    | Bool_eq -> Ty.[Bool; Bool], Ty.Bool
+    | I32_eq -> Ty.[I32; I32], Ty.Bool
+    | I32_add -> Ty.[I32; I32], Ty.I32
+    | I32_sub -> Ty.[I32; I32], Ty.I32
+    | I32_mul -> Ty.[I32; I32], Ty.I32
+    | I32_neg -> Ty.[I32], Ty.I32
 
-  let app (op : t) (args : Value.t Iarray.t) : Value.t =
+  let app (op : t) (args : Value.t list) : Value.t =
     match op, args with
-    | Bool_eq, Value.[|Bool bool1; Bool bool2|] -> Value.Bool (Bool.equal bool1 bool2)
-    | I32_eq, Value.[|I32 int1; I32 int2|] -> Value.Bool (Int32.equal int1 int2)
-    | I32_add, Value.[|I32 int1; I32 int2|] -> Value.I32 (Int32.add int1 int2)
-    | I32_sub, Value.[|I32 int1; I32 int2|] -> Value.I32 (Int32.sub int1 int2)
-    | I32_mul, Value.[|I32 int1; I32 int2|] -> Value.I32 (Int32.mul int1 int2)
-    | I32_neg, Value.[|I32 int|] -> Value.I32 (Int32.neg int)
+    | Bool_eq, Value.[Bool bool1; Bool bool2] -> Value.Bool (Bool.equal bool1 bool2)
+    | I32_eq, Value.[I32 int1; I32 int2] -> Value.Bool (Int32.equal int1 int2)
+    | I32_add, Value.[I32 int1; I32 int2] -> Value.I32 (Int32.add int1 int2)
+    | I32_sub, Value.[I32 int1; I32 int2] -> Value.I32 (Int32.sub int1 int2)
+    | I32_mul, Value.[I32 int1; I32 int2] -> Value.I32 (Int32.mul int1 int2)
+    | I32_neg, Value.[I32 int] -> Value.I32 (Int32.neg int)
     | _, _ -> failwith "Prim.Op.app"
 
   let name (op : t) : string =

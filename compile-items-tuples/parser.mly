@@ -36,18 +36,18 @@ let main :=
 
 let ty :=
 | "fun"; "("; tys = trailing_list(",", spanned(ty)); ")"; "->"; ty = spanned(ty);
-    { Surface.Ty.Fun (Iarray.of_list tys, ty) }
+    { Surface.Ty.Fun (tys, ty) }
 | atomic_ty
 
 let atomic_ty :=
 | "("; ty = ty; ")";
     { ty }
 | "("; ")";
-    { Surface.Ty.Tuple [||] }
+    { Surface.Ty.Tuple [] }
 | "("; ty = spanned(ty); ","; ")";
-    { Surface.Ty.Tuple [|ty|] }
+    { Surface.Ty.Tuple [ty] }
 | "("; ty = spanned(ty); ","; tys = trailing_nonempty_list(",", spanned(ty)); ")";
-    { Surface.Ty.Tuple (Iarray.of_list (ty :: tys)) }
+    { Surface.Ty.Tuple ((ty :: tys)) }
 | n = NAME;
     { Surface.Ty.Name n }
 
@@ -85,7 +85,7 @@ let app_tm :=
 | "-"; tm = spanned(proj_tm);
     { Surface.Expr.Prefix (`Neg, tm) }
 | tm = spanned(app_tm); "("; args = trailing_list(",", spanned(tm)); ")";
-    { Surface.Expr.App (tm, Iarray.of_list args) }
+    { Surface.Expr.App (tm, args) }
 | proj_tm
 
 let proj_tm :=
@@ -97,15 +97,15 @@ let atomic_tm :=
 | "("; tm = tm; ")";
     { tm }
 | "("; ")";
-    { Surface.Expr.Tuple [||] }
+    { Surface.Expr.Tuple [] }
 | "("; tm = spanned(tm); ","; ")";
-    { Surface.Expr.Tuple [|tm|] }
+    { Surface.Expr.Tuple [tm] }
 | "("; tm = spanned(tm); ","; tms = trailing_nonempty_list(",", spanned(tm)); ")";
-    { Surface.Expr.Tuple (Iarray.of_list (tm :: tms)) }
+    { Surface.Expr.Tuple (tm :: tms) }
 | n = spanned(NAME);
     { Surface.Expr.Name n }
 | n = spanned(PRIM); "("; args = trailing_list(",", spanned(tm)); ")";
-    { Surface.Expr.Prim (n, Iarray.of_list args) }
+    { Surface.Expr.Prim (n, args) }
 | i = INT;
     { Surface.Expr.Int i }
 
@@ -122,7 +122,7 @@ let item :=
     { Surface.Item.Val (vis, n, ty, tm) }
 | vis = vis; "fun"; n = spanned(NAME); "("; params = trailing_list(",", param); ")";
   ":"; ty = spanned(ty); ":="; tm = spanned(tm);
-    { Surface.Item.Fun (vis, n, Iarray.of_list params, ty, tm) }
+    { Surface.Item.Fun (vis, n, params, ty, tm) }
 
 
 (* Modules *)

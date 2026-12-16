@@ -33,8 +33,8 @@ module Ty = struct
 
   and data =
     | Name of string
-    | Fun of t Iarray.t * t
-    | Tuple of t Iarray.t
+    | Fun of t list * t
+    | Tuple of t list
 
 end
 
@@ -46,12 +46,12 @@ module Expr = struct
 
   and data =
     | Name of string Spanned.t
-    | Prim of string Spanned.t * t Iarray.t
+    | Prim of string Spanned.t * t list
     | Let of def * t
     | Ann of t * Ty.t
-    | Tuple of t Iarray.t
+    | Tuple of t list
     | Proj of t * string Spanned.t
-    | App of t * t Iarray.t
+    | App of t * t list
     | Int of string
     | If_then_else of t * t * t
     | Infix of [`Eq | `Add | `Sub | `Mul] * t * t
@@ -67,7 +67,7 @@ module Item = struct
 
   type t =
     | Val of [`Pub] option * binder * Ty.t * Expr.t
-    | Fun of [`Pub] option * binder * Expr.param Iarray.t * Ty.t * Expr.t
+    | Fun of [`Pub] option * binder * Expr.param list * Ty.t * Expr.t
 
   and binder =
     string Spanned.t
@@ -200,8 +200,8 @@ end = struct
     | Ty.Name "I32" -> Core.Ty.I32
     | Ty.Name name -> error t.span "unbound type name `%s`" name
     | Ty.Fun (param_tys, result_ty) ->
-        Core.Ty.Fun (Iarray.map check_ty param_tys, check_ty result_ty)
-    | Ty.Tuple tys -> Core.Ty.Tuple (tys |> Iarray.map check_ty)
+        Core.Ty.Fun (List.map check_ty param_tys, check_ty result_ty)
+    | Ty.Tuple tys -> Core.Ty.Tuple (tys |> List.map check_ty)
 
   let rec infer_expr (env : Env.t) (expr : Expr.t) : Core.Expr.t * Core.Ty.t =
     match expr.data with
@@ -213,9 +213,9 @@ end = struct
 
     | Expr.Prim (name, args) ->
         begin match Prim.Op.lookup name.data |> Option.map (fun op -> op, Prim.Op.ty op) with
-        | Some (op, (param_tys, ty)) when Iarray.length param_tys = Iarray.length args ->
-            let param_tys = Iarray.map Core.Ty.of_prim param_tys in
-            Core.Expr.Prim (op, Iarray.map2 (check_expr env) args param_tys), Core.Ty.of_prim ty
+        | Some (op, (param_tys, ty)) when List.(length param_tys = length args) ->
+            let param_tys = List.map Core.Ty.of_prim param_tys in
+            Core.Expr.Prim (op, List.map2 (check_expr env) args param_tys), Core.Ty.of_prim ty
         | Some _ -> error name.span "mismatched arity" (* FIXME: Improve error *)
         | None -> error name.span "unknown primitive operation `#%s`" name.data
         end
@@ -230,7 +230,7 @@ end = struct
         check_expr env expr ty, ty
 
     | Expr.Tuple elems ->
-        let elems, elem_tys = Iarray.split (Iarray.map (infer_expr env) elems) in
+        let elems, elem_tys = List.split (List.map (infer_expr env) elems) in
         Core.Expr.Tuple elems, Core.Ty.Tuple elem_tys
 
     | Expr.Proj ({ span = head_span; _ } as head, label) ->
@@ -238,17 +238,17 @@ end = struct
         | head, Core.Ty.Tuple elem_tys ->
             let index =
               match int_of_string_opt label.data with
-              | Some index when index < Iarray.length elem_tys -> index
+              | Some index when index < List.length elem_tys -> index
               | Some _ | None -> error label.span "unknown field `%s`" label.data
             in
-            Core.Expr.Tuple_proj (head, index), Iarray.get elem_tys index
+            Core.Expr.Tuple_proj (head, index), List.nth elem_tys index
         | _, head_ty -> error head_span "@[expected tuple, found: %t@]" (Core.Pretty.pp_ty head_ty)
         end
 
     | Expr.App (head, args) ->
         begin match infer_expr env head with
-        | head, Fun (param_tys, result_ty) when Iarray.length param_tys = Iarray.length args ->
-            Core.Expr.Fun_app (head, Iarray.map2 (check_expr env) args param_tys), result_ty
+        | head, Fun (param_tys, result_ty) when List.(length param_tys = length args) ->
+            Core.Expr.Fun_app (head, List.map2 (check_expr env) args param_tys), result_ty
         | _, Fun (_, _) -> error head.span "mismatched arity" (* FIXME: Improve error *)
         | _, _ -> error head.span "not a function"
         end
@@ -272,8 +272,8 @@ end = struct
         let expr2, ty2 = infer_expr env expr2 in
         unify_tys expr.span ~found:ty2 ~expected:ty1;
         begin match ty1 with
-        | Core.Ty.Bool -> Core.Expr.Prim (Prim.Op.Bool_eq, [|expr1; expr2|]), Core.Ty.Bool
-        | Core.Ty.I32 -> Core.Expr.Prim (Prim.Op.I32_eq, [|expr1; expr2|]), Core.Ty.Bool
+        | Core.Ty.Bool -> Core.Expr.Prim (Prim.Op.Bool_eq, [expr1; expr2]), Core.Ty.Bool
+        | Core.Ty.I32 -> Core.Expr.Prim (Prim.Op.I32_eq, [expr1; expr2]), Core.Ty.Bool
         | ty -> error expr.span "equality not supported for `%t`" (Core.Pretty.pp_ty ty)
         end
 
@@ -286,11 +286,11 @@ end = struct
         in
         let expr1 = check_expr env expr1 Core.Ty.I32 in
         let expr2 = check_expr env expr2 Core.Ty.I32 in
-        Core.Expr.Prim (op, [|expr1; expr2|]), Core.Ty.I32
+        Core.Expr.Prim (op, [expr1; expr2]), Core.Ty.I32
 
     | Expr.Prefix (`Neg, expr) ->
         let expr = check_expr env expr Core.Ty.I32 in
-        Core.Expr.Prim (Prim.Op.I32_neg, [|expr|]), Core.Ty.I32
+        Core.Expr.Prim (Prim.Op.I32_neg, [expr]), Core.Ty.I32
 
   and check_expr (env : Env.t) (expr : Expr.t) (ty : Core.Ty.t) : Core.Expr.t =
     match expr.data with
@@ -301,12 +301,12 @@ end = struct
 
     | Expr.Tuple elems ->
         begin match ty with
-        | Core.Ty.Tuple elem_tys when Iarray.length elems = Iarray.length elem_tys ->
-            Core.Expr.Tuple (Iarray.map2 (check_expr env) elems elem_tys)
+        | Core.Ty.Tuple elem_tys when List.length elems = List.length elem_tys ->
+            Core.Expr.Tuple (List.map2 (check_expr env) elems elem_tys)
         | Core.Ty.Tuple elem_tys ->
             error expr.span "expected %i elements, found %i elements"
-              (Iarray.length elem_tys)
-              (Iarray.length elems);
+              (List.length elem_tys)
+              (List.length elems);
         | _ ->
             error expr.span "@[expected: %t, found tuple@]" (Core.Pretty.pp_ty ty)
         end
@@ -351,7 +351,7 @@ end = struct
       | Item.Fun (_, _, params, ty, _) ->
           let params =
             let seen = Dynarray.create () in
-            params |> Iarray.map @@ fun (name, ty : Expr.param) ->
+            params |> List.map @@ fun (name, ty : Expr.param) ->
               match name.data with
               | Some n when Dynarray.mem n seen -> error name.span "parameter name already used"
               | Some n -> Dynarray.add_last seen n; check_ty ty
@@ -364,8 +364,8 @@ end = struct
       | Item.Val (vis, _, _, expr), Some (name, ty) ->
           name, Core.Item.Val (elab_vis vis, ty, check_expr env expr ty)
       | Item.Fun (vis, _, params, _, expr), Some (name, Core.Ty.Fun (param_tys, ty)) ->
-          let params = Iarray.map2 (fun (name, _ : Expr.param) ty -> name.data, ty) params param_tys in
-          let env = Iarray.fold_right (fun (name, ty) env -> Env.add_local env name ty) params env in
+          let params = List.map2 (fun (name, _ : Expr.param) ty -> name.data, ty) params param_tys in
+          let env = List.fold_right (fun (name, ty) env -> Env.add_local env name ty) params env in
           let expr = check_expr env expr ty in
           name, Core.Item.Fun (elab_vis vis, params, ty, expr)
       | _, _ ->

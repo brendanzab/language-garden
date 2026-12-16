@@ -18,11 +18,6 @@
       assignment form}.
 *)
 
-(* NOTE: Replace with [Dynarray.to_iarray] when moving to OCaml 5.6.
-    See: https://github.com/ocaml/ocaml/pull/14693 *)
-let make_iarray xs =
-  Iarray.init (Dynarray.length xs) (Dynarray.get xs)
-
 (** Context for emitting LLVM modules *)
 module Ctx : sig
 
@@ -37,8 +32,8 @@ module Ctx : sig
     [`Module] t ->
     Llvm.linkage ->
     Llvm.ty ->
-    (Llvm.ty * string) Iarray.t ->
-    ([`Module | `Cfg] t -> Llvm.Local_id.t Iarray.t -> Llvm.block) ->
+    (Llvm.ty * string) list ->
+    ([`Module | `Cfg] t -> Llvm.Local_id.t list -> Llvm.block) ->
     Llvm.fun_
 
   (** Module-level operations *)
@@ -78,8 +73,8 @@ end = struct
     blocks = Dynarray.create ();
   }
 
-  let take_iarray xs =
-    let old_xs = make_iarray xs in
+  let take_list xs =
+    let old_xs = Dynarray.to_list xs in
     Dynarray.clear xs;
     old_xs
 
@@ -93,23 +88,23 @@ end = struct
   let emit_block (ctx : [> `Cfg] t) = Dynarray.add_last ctx.blocks
 
   let build_module (ctx : [`Module] t) =
-    Llvm.{ funs = take_iarray ctx.funs }
+    Llvm.{ funs = take_list ctx.funs }
 
   let build_fun
     (ctx : [`Module] t)
     (linkage : Llvm.linkage)
     (result_ty : Llvm.ty)
-    (params : (Llvm.ty * string) Iarray.t)
-    (f : [`Module | `Cfg] t -> Llvm.Local_id.t Iarray.t -> Llvm.block)
+    (params : (Llvm.ty * string) list)
+    (f : [`Module | `Cfg] t -> Llvm.Local_id.t list -> Llvm.block)
   : Llvm.fun_ =
     let ctx = (ctx :> [`Module | `Cfg] t) in
 
     (* Create fresh ids for the parameter names *)
-    let params = params |> Iarray.map (Pair.map_snd (fresh_local_id ctx)) in
+    let params = params |> List.map (Pair.map_snd (fresh_local_id ctx)) in
 
     (* Construct the control flow graph *)
-    let entry = f ctx (params |> Iarray.map Pair.snd) in
-    let cfg = Llvm.{ blocks = Iarray.append [|entry|] (take_iarray ctx.blocks) } in
+    let entry = f ctx (params |> List.map Pair.snd) in
+    let cfg = Llvm.{ blocks = entry :: take_list ctx.blocks } in
 
     Label_supply.reset ctx.label_supply;
     Local_id_supply.reset ctx.local_id_supply;
@@ -134,7 +129,7 @@ let create_phi (ctx : [> `Cfg] Ctx.t) (name : string) (ty : Llvm.ty) =
 type join_block = {
   label : Llvm.Label.t;
   phi : partial_phi;
-  instrs : Llvm.instr Iarray.t;
+  instrs : Llvm.instr list;
   term : Llvm.term_instr;
 }
 
@@ -157,7 +152,7 @@ let assign_instr
   Llvm.Local id
 
 let finish_block (block : partial_block) (term : Llvm.term_instr) : Llvm.block =
-  Llvm.{ label = block.label; instrs = make_iarray block.instrs; term }
+  Llvm.{ label = block.label; instrs = Dynarray.to_list block.instrs; term }
 
 
 (** Translation *)
@@ -246,21 +241,21 @@ let translate_expr
         let result_ty, param_tys =
           match Anf.Expr.ty_of_atom fun_ with
           | Anf.Ty.Fun (param_tys, ty) ->
-              translate_ty ty, param_tys |> Iarray.map translate_ty
+              translate_ty ty, param_tys |> List.map translate_ty
           | _ -> failwith "function type expected"
         in
         let fun_ = go_atom local_env block "fun" fun_ in
-        let args = args |> Iarray.map (go_atom local_env block "arg") in
-        assign_instr ctx block result_name Llvm.(Call (result_ty, fun_, Iarray.combine param_tys args))
+        let args = args |> List.map (go_atom local_env block "arg") in
+        assign_instr ctx block result_name Llvm.(Call (result_ty, fun_, List.combine param_tys args))
 
     | Anf.Expr.Prim (op, args) ->
-        begin match op, args |> Iarray.map (go_atom local_env block "arg") with
-        | Prim.Op.Bool_eq, [|x; y|] -> assign_instr ctx block result_name Llvm.(Icmp (Eq, I1, x, y))
-        | Prim.Op.I32_eq, [|x; y|] -> assign_instr ctx block result_name Llvm.(Icmp (Eq, I32, x, y))
-        | Prim.Op.I32_add, [|x; y|] -> assign_instr ctx block result_name Llvm.(Add (I32, x, y))
-        | Prim.Op.I32_sub, [|x; y|] -> assign_instr ctx block result_name Llvm.(Sub (I32, x, y))
-        | Prim.Op.I32_mul, [|x; y|] -> assign_instr ctx block result_name Llvm.(Mul (I32, x, y))
-        | Prim.Op.I32_neg, [|x|] -> assign_instr ctx block result_name Llvm.(Sub (I32, I32 0l, x))
+        begin match op, args |> List.map (go_atom local_env block "arg") with
+        | Prim.Op.Bool_eq, [x; y] -> assign_instr ctx block result_name Llvm.(Icmp (Eq, I1, x, y))
+        | Prim.Op.I32_eq, [x; y] -> assign_instr ctx block result_name Llvm.(Icmp (Eq, I32, x, y))
+        | Prim.Op.I32_add, [x; y] -> assign_instr ctx block result_name Llvm.(Add (I32, x, y))
+        | Prim.Op.I32_sub, [x; y] -> assign_instr ctx block result_name Llvm.(Sub (I32, x, y))
+        | Prim.Op.I32_mul, [x; y] -> assign_instr ctx block result_name Llvm.(Mul (I32, x, y))
+        | Prim.Op.I32_neg, [x] -> assign_instr ctx block result_name Llvm.(Sub (I32, I32 0l, x))
         | _, _ -> Format.kasprintf failwith "mismatched arity for %t" (Prim.Op.pp op)
         end
 
@@ -271,7 +266,7 @@ let translate_expr
     match expr with
     | Anf.Expr.Item (name, ty) ->
         begin match Anf.Item_map.find name item_env with
-        | Val item_id -> assign_instr ctx block result_name Llvm.(Call (translate_ty ty, Global item_id, [||]))
+        | Val item_id -> assign_instr ctx block result_name Llvm.(Call (translate_ty ty, Global item_id, []))
         | Fun item_id -> Llvm.Global item_id
         end
     | Anf.Expr.Var (id, _) -> Anf.Local_map.find id local_env
@@ -285,14 +280,14 @@ let translate_fun
   (ctx : [> `Module] Ctx.t)
   (item_env : item_decl Anf.Item_map.t)
   (vis : Anf.Item.vis)
-  (params : (Anf.Local_id.t * Core.Ty.t) Iarray.t)
+  (params : (Anf.Local_id.t * Core.Ty.t) list)
   (result_ty : Anf.Ty.t)
   (expr : Anf.Expr.t)
 : Llvm.fun_ =
   let linkage = translate_vis vis in
   let result_ty = translate_ty result_ty in
   let params' =
-    params |> Iarray.map @@ fun (id, ty) ->
+    params |> List.map @@ fun (id, ty) ->
       translate_ty ty, Anf.Local_id.to_string id
   in
 
@@ -302,7 +297,7 @@ let translate_fun
     (* Compile the entry block *)
     let entry_block =
       let local_env =
-        Seq.zip (Iarray.to_seq params) (Iarray.to_seq param_ids)
+        Seq.zip (List.to_seq params) (List.to_seq param_ids)
         |> Seq.map (fun ((id, _), id') -> id, Llvm.Local id')
         |> Anf.Local_map.of_seq
       in
@@ -312,8 +307,8 @@ let translate_fun
 
     (* Finish constructing the join blocks *)
     !join_blocks |> Anf.Join_map.iter begin fun _ { label; phi; instrs; term } ->
-      let result = Llvm.Assign (phi.id, Phi (phi.ty, make_iarray phi.args)) in
-      Ctx.emit_block ctx Llvm.{ label; instrs = Iarray.append [|result|] instrs; term };
+      let result = Llvm.Assign (phi.id, Phi (phi.ty, Dynarray.to_list phi.args)) in
+      Ctx.emit_block ctx Llvm.{ label; instrs = result :: instrs; term };
     end;
 
     entry_block
@@ -334,7 +329,7 @@ let translate_module (mod_ : Anf.Module.t) : Llvm.module_ =
   item_env |> Anf.Item_map.iter begin fun name item_decl ->
     match Anf.Item_map.find name mod_, item_decl with
     | Anf.Item.Val (vis, ty, body), Val id ->
-        Ctx.emit_fun ctx id (translate_fun ctx item_env vis [||] ty body);
+        Ctx.emit_fun ctx id (translate_fun ctx item_env vis [] ty body);
     | Anf.Item.Fun (vis, params, result_ty, body), Fun id ->
         Ctx.emit_fun ctx id (translate_fun ctx item_env vis params result_ty body);
     | _, _ ->

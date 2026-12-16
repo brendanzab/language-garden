@@ -36,16 +36,16 @@ module rec Expr : sig
 
   (** Computation expressions *)
   and comp =
-    | Fun_app of atom * atom Iarray.t
+    | Fun_app of atom * atom list
     | Tuple_proj of atom * int
-    | Prim of Prim.Op.t * atom Iarray.t
+    | Prim of Prim.Op.t * atom list
     | Atom of atom
 
   (** Atomic expressions *)
   and atom =
     | Item of Item_name.t * Ty.t
     | Var of Local_id.t * Ty.t
-    | Tuple of atom Iarray.t
+    | Tuple of atom list
     | Bool of bool
     | I32 of int32
 
@@ -60,7 +60,7 @@ end = struct
     match expr with
     | Item (_, ty) -> ty
     | Var (_, ty) -> ty
-    | Tuple exprs -> Ty.Tuple (exprs |> Iarray.map ty_of_atom)
+    | Tuple exprs -> Ty.Tuple (exprs |> List.map ty_of_atom)
     | Bool _ -> Ty.Bool
     | I32 _ -> Ty.I32
 
@@ -73,7 +73,7 @@ end = struct
         end
     | Tuple_proj (tuple, index) ->
         begin match ty_of_atom tuple with
-        | Tuple tys -> Iarray.get tys index
+        | Tuple tys -> List.nth tys index
         | _ -> invalid_arg "Expr.ty_of"
         end
     | Prim (op, _) -> Ty.of_prim (snd (Prim.Op.ty op))
@@ -90,7 +90,7 @@ module Item = struct
 
   type t =
     | Val of vis * Ty.t * Expr.t
-    | Fun of vis * (Local_id.t * Ty.t) Iarray.t * Ty.t * Expr.t
+    | Fun of vis * (Local_id.t * Ty.t) list * Ty.t * Expr.t
 
 end
 
@@ -105,7 +105,7 @@ module Interpret : sig
 
   type value =
     | Item of Item.t
-    | Tuple of value Iarray.t
+    | Tuple of value list
     | Bool of bool
     | I32 of int32
 
@@ -115,7 +115,7 @@ end = struct
 
   type value =
     | Item of Item.t
-    | Tuple of value Iarray.t
+    | Tuple of value list
     | Bool of bool
     | I32 of int32
 
@@ -144,18 +144,18 @@ end = struct
           begin match eval_atom locals fun_ with
           | Item (Item.Fun (_, params, _, body)) ->
               let eval_arg (id, _) arg = id, eval_atom locals arg in
-              let args = Seq.map2 eval_arg (Iarray.to_seq params) (Iarray.to_seq args) in
+              let args = Seq.map2 eval_arg (List.to_seq params) (List.to_seq args) in
               eval_expr joins (Local_map.add_seq args locals) body
           | _ -> failwith "Expr.eval"
           end
       | Expr.Tuple_proj (tuple, index) ->
           begin match eval_atom locals tuple with
-          | Tuple values -> Iarray.get values index
+          | Tuple values -> List.nth values index
           | _ -> failwith "Expr.eval"
           end
       | Expr.Prim (op, args) ->
           let args =
-            args |> Iarray.map @@ fun arg ->
+            args |> List.map @@ fun arg ->
               match eval_atom locals arg with
               | Bool bool -> Prim.Value.Bool bool
               | I32 int -> Prim.Value.I32 int
@@ -176,7 +176,7 @@ end = struct
           | Item.Fun _ as fun_ -> Item fun_
           end
       | Expr.Tuple exprs ->
-          Tuple (exprs |> Iarray.map (eval_atom locals))
+          Tuple (exprs |> List.map (eval_atom locals))
       | Expr.Var (id, _) -> Local_map.find id locals
       | Expr.Bool bool -> Bool bool
       | Expr.I32 int -> I32 int
@@ -200,21 +200,21 @@ end = struct
     match expr with
     | Expr.Item (id, _) -> Format.dprintf "%t" (Item_name.pp id)
     | Expr.Var (id, _) -> Format.dprintf "%t" (Local_id.pp id)
-    | Expr.Tuple [||] -> Format.dprintf "()"
-    | Expr.Tuple [|elem|] -> Format.dprintf "@[(%t,)@]" (pp_atom elem)
+    | Expr.Tuple [] -> Format.dprintf "()"
+    | Expr.Tuple [elem] -> Format.dprintf "@[(%t,)@]" (pp_atom elem)
     | Expr.Tuple elems ->
         Format.dprintf "@[(%a)@]"
-          (Format.pp_print_iter Iarray.iter (Fun.flip pp_atom)
+          (Format.pp_print_list (Fun.flip pp_atom)
             ~pp_sep:(fun ppf () -> Format.fprintf ppf ",@ "))
           elems
     | Expr.Bool true -> Format.dprintf "true"
     | Expr.Bool false -> Format.dprintf "false"
     | Expr.I32 int -> Format.dprintf "%li" int
 
-  let pp_args (args : Expr.atom Iarray.t) (ppf : Format.formatter) =
+  let pp_args (args : Expr.atom list) (ppf : Format.formatter) =
     (* TODO: trailing comma *)
     let pp_sep ppf () = Format.fprintf ppf ",@ " in
-    Format.pp_print_iter Iarray.iter (Fun.flip pp_atom) ppf args ~pp_sep
+    Format.pp_print_list (Fun.flip pp_atom) ppf args ~pp_sep
 
   let pp_comp (expr : Expr.comp) =
     match expr with
@@ -259,13 +259,13 @@ end = struct
     | Expr.Return expr ->
         pp_comp expr
 
-  let pp_params (args : (Local_id.t * Ty.t) Iarray.t) (ppf : Format.formatter) =
+  let pp_params (args : (Local_id.t * Ty.t) list) (ppf : Format.formatter) =
     (* TODO: trailing comma *)
     let pp_sep ppf () = Format.fprintf ppf ",@ " in
     let pp_param ppf (id, ty) =
       Format.fprintf ppf "%t@ :@ %t" (Local_id.pp id) (pp_ty ty)
     in
-    Format.pp_print_iter Iarray.iter pp_param ppf args ~pp_sep
+    Format.pp_print_list pp_param ppf args ~pp_sep
 
   let pp_vis (vis : Item.vis) =
     match vis with

@@ -20,13 +20,13 @@ end
 module rec Expr : sig
 
   type t =
-    | Item of Item_name.t * t Iarray.t option * Ty.t
+    | Item of Item_name.t * t list option * Ty.t
     | Var of Local.Index.t * Ty.t
     | Let of def * t
     | Bool of bool
     | Bool_if of t * t * t
     | I32 of int32
-    | Prim of Prim.Op.t * t Iarray.t
+    | Prim of Prim.Op.t * t list
 
   and def = string option * Ty.t * t
   and param = string option * Ty.t
@@ -58,7 +58,7 @@ module Item = struct
 
   type t =
     | Val of vis * Ty.t * Expr.t
-    | Fun of vis * Expr.param Iarray.t * Ty.t * Expr.t
+    | Fun of vis * Expr.param list * Ty.t * Expr.t
 
 end
 
@@ -90,7 +90,7 @@ end = struct
         | Item.Val (_, _, body), None ->
             eval_expr items locals body
         | Item.Fun (_, _, _, body), Some args ->
-            let env = Iarray.to_seq args |> Seq.map (eval_expr items locals) |> Local.Env.of_seq in
+            let env = args |> List.map (eval_expr items locals) |> Local.Env.of_list in
             eval_expr items env body
         | _, _ -> failwith "Expr.eval"
         end
@@ -108,7 +108,7 @@ end = struct
     | Expr.I32 int -> I32 int
     | Expr.Prim (op, args) ->
         let args =
-          args |> Iarray.map @@ fun arg ->
+          args |> List.map @@ fun arg ->
             match eval_expr items locals arg with
             | Bool bool -> Prim.Value.Bool bool
             | I32 int -> Prim.Value.I32 int

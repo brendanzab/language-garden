@@ -13,9 +13,9 @@ module Ctx : sig
   val build_func :
     [`Module] t ->
     Wasm.Func_id.t ->
-    (string * Wasm.value_type) Iarray.t ->
-    Wasm.value_type Iarray.t ->
-    ([`Module | `Func] t -> Wasm.Local_id.t Iarray.t -> unit) ->
+    (string * Wasm.value_type) list ->
+    Wasm.value_type list ->
+    ([`Module | `Func] t -> Wasm.Local_id.t list -> unit) ->
     Wasm.func
 
   val build_subexpr : [`Module | `Func] t -> ([`Module | `Func] t -> unit) -> Wasm.expr
@@ -104,7 +104,7 @@ end = struct
   let take_iarray xs =
     (* NOTE: Use [Dynarray.to_iarray] when moving to OCaml 5.6.
        See: https://github.com/ocaml/ocaml/pull/14693 *)
-    let old_xs = Iarray.init (Dynarray.length xs) (Dynarray.get xs) in
+    let old_xs = List.init (Dynarray.length xs) (Dynarray.get xs) in
     Dynarray.clear xs;
     old_xs
 
@@ -127,14 +127,14 @@ end = struct
   let build_func
     (ctx : [`Module] t)
     (id : Wasm.Func_id.t)
-    (params : (string * Wasm.value_type) Iarray.t)
-    (results : Wasm.value_type Iarray.t)
-    (f : [`Module | `Func] t -> Wasm.Local_id.t Iarray.t -> unit)
+    (params : (string * Wasm.value_type) list)
+    (results : Wasm.value_type list)
+    (f : [`Module | `Func] t -> Wasm.Local_id.t list -> unit)
   : Wasm.func =
     let ctx = (ctx :> [`Module | `Func] t) in
-    let params = params |> Iarray.map (Pair.map_fst (fresh_local_id ctx)) in
+    let params = params |> List.map (Pair.map_fst (fresh_local_id ctx)) in
 
-    f ctx (params |> Iarray.map Pair.fst);
+    f ctx (params |> List.map Pair.fst);
 
     Local_id_supply.reset ctx.local_id_supply;
 
@@ -166,11 +166,11 @@ let rec translate_ty (ctx : [> `Module] Ctx.t) (ty : Core.Ty.t) : Wasm.value_typ
   | Core.Ty.I32 -> Wasm.I32
   | Core.Ty.Fun (param_tys, result_ty) ->
       Wasm.Ref (None, Id (Ctx.emit_type_def ctx "funty" (Wasm.Func {
-        params = Iarray.map (translate_ty ctx) param_tys;
-        results = [|translate_ty ctx result_ty|];
+        params = List.map (translate_ty ctx) param_tys;
+        results = [translate_ty ctx result_ty];
       })))
   | Core.Ty.Tuple elem_tys ->
-      let elem_tys = elem_tys |> Iarray.map (translate_ty ctx) in
+      let elem_tys = elem_tys |> List.map (translate_ty ctx) in
       Wasm.Ref (None, Id (Ctx.emit_type_def ctx "Tuple" (Wasm.Struct elem_tys)))
 
 let translate_expr
@@ -209,7 +209,7 @@ let translate_expr
 
     (* Applications of items (possibly indirect, if calling through a value) *)
     | Core.Expr.Fun_app (Item (name, ty) as fun_, args) ->
-        args |> Iarray.iter (go_expr ctx local_env ~tail_call:false);
+        args |> List.iter (go_expr ctx local_env ~tail_call:false);
         begin match Core.Item_map.find name item_env with
         | Val (_, id) -> go_indirect_call local_env ctx fun_ ~tail_call
         | Fun (_, id) -> go_direct_call ctx id ~tail_call
@@ -217,7 +217,7 @@ let translate_expr
 
     (* Applications of anything else (always indirect) *)
     | Core.Expr.Fun_app (fun_, args) ->
-        args |> Iarray.iter (go_expr ctx local_env ~tail_call:false);
+        args |> List.iter (go_expr ctx local_env ~tail_call:false);
         go_indirect_call local_env ctx fun_ ~tail_call;
 
     | Core.Expr.Tuple exprs ->
@@ -226,7 +226,7 @@ let translate_expr
           | Wasm.Ref (_, Id id) -> id
           | _ -> failwith "expected reference to type id"
         in
-        exprs |> Iarray.iter (go_expr ctx local_env ~tail_call:false);
+        exprs |> List.iter (go_expr ctx local_env ~tail_call:false);
         Ctx.emit_instr ctx (Wasm.Struct_new ty_id);
 
     | Core.Expr.Tuple_proj (tuple, index) ->
@@ -255,7 +255,7 @@ let translate_expr
         | Prim.Op.I32_neg -> Ctx.emit_instr ctx (Wasm.I32_const 0l);
         | _ -> ()
         end;
-        args |> Iarray.iter (go_expr ctx local_env ~tail_call:false);
+        args |> List.iter (go_expr ctx local_env ~tail_call:false);
         begin match op with
         | Prim.Op.Bool_eq -> Ctx.emit_instr ctx Wasm.I32_eq;
         | Prim.Op.I32_eq -> Ctx.emit_instr ctx Wasm.I32_eq;
@@ -285,15 +285,15 @@ let translate_fun
   (ctx : [> `Module] Ctx.t)
   (item_env : item_decl Core.Item_map.t)
   (id : Wasm.Func_id.t)
-  (params : Core.Expr.param Iarray.t)
+  (params : Core.Expr.param list)
   (result_ty : Core.Ty.t)
   (body : Core.Expr.t)
 : Wasm.func =
-  let params = params |> Iarray.map (Pair.map (Option.value ~default:"_") (translate_ty ctx)) in
+  let params = params |> List.map (Pair.map (Option.value ~default:"_") (translate_ty ctx)) in
   let result_ty = translate_ty ctx result_ty in
 
-  Ctx.build_func ctx id params [|result_ty|] @@ fun ctx param_ids ->
-    let local_env = Iarray.to_seq param_ids |> Core.Local.Env.of_seq in
+  Ctx.build_func ctx id params [result_ty] @@ fun ctx param_ids ->
+    let local_env = param_ids |> Core.Local.Env.of_list in
     translate_expr ctx item_env local_env body ~enable_tail_call
 
 let translate_module ~(enable_tail_call : bool) (mod_ : Core.Module.t) : Wasm.module_ =
@@ -317,7 +317,7 @@ let translate_module ~(enable_tail_call : bool) (mod_ : Core.Module.t) : Wasm.mo
     *)
     | Core.Item.Val (vis, ty, body), Val (_, id) ->
         if vis = Pub then Ctx.emit_export ctx (Core.Item_name.to_string name, Wasm.Func id);
-        Ctx.emit_func ctx (translate_fun ctx item_env id [||] ty body ~enable_tail_call);
+        Ctx.emit_func ctx (translate_fun ctx item_env id [] ty body ~enable_tail_call);
 
     | Core.Item.Fun (vis, params, ty, body), Fun (_, id) ->
         if vis = Pub then Ctx.emit_export ctx (Core.Item_name.to_string name, Wasm.Func id);
