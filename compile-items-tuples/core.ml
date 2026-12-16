@@ -160,13 +160,14 @@ module Pretty : sig
 
 end = struct
 
+  let pp_comma_sep ppf () = Format.fprintf ppf ",@ "
+  let pp_list ?pp_sep f list ppf = Format.pp_print_list (Fun.flip f) ppf list ?pp_sep
+
   let rec pp_ty (ty : Ty.t) : Format.formatter -> unit =
     match ty with
     | Ty.Fun (param_tys, result_ty) ->
         Format.dprintf "@[fun@ (%t)@ ->@]@ %t"
-          (fun ppf ->
-            Format.pp_print_list (Fun.flip pp_ty) ppf param_tys
-              ~pp_sep:(fun ppf () -> Format.fprintf ppf ",@ "))
+          (pp_list pp_ty param_tys ~pp_sep:pp_comma_sep)
           (pp_ty result_ty)
     | ty -> pp_atomic_ty ty
 
@@ -175,13 +176,9 @@ end = struct
     | Ty.Bool -> Format.dprintf "Bool"
     | Ty.I32 -> Format.dprintf "I32"
     | Ty.Fun _ as ty -> Format.dprintf "@[(%t)@]" (pp_ty ty)
-    | Tuple [] -> Format.dprintf "()"
-    | Tuple [ty] -> Format.dprintf "(%t)" (pp_ty ty)
-    | Tuple elem_tys ->
-        Format.dprintf "@[(%a)@]"
-          (Format.pp_print_list (Fun.flip pp_ty)
-            ~pp_sep:(fun ppf () -> Format.fprintf ppf ",@ "))
-          elem_tys
+    | Ty.Tuple [] -> Format.dprintf "()"
+    | Ty.Tuple [ty] -> Format.dprintf "(%t)" (pp_ty ty)
+    | Ty.Tuple elems -> Format.dprintf "@[(%t)@]" (pp_list pp_ty elems ~pp_sep:pp_comma_sep)
 
   (* TODO: Pretty print expressions and modules *)
 

@@ -194,6 +194,9 @@ module Pretty : sig
 
 end = struct
 
+  let pp_comma_sep ppf () = Format.fprintf ppf ",@ "
+  let pp_list ?pp_sep f list ppf = Format.pp_print_list (Fun.flip f) ppf list ?pp_sep
+
   let pp_ty = Core.Pretty.pp_ty
 
   let rec pp_atom (expr : Expr.atom) =
@@ -202,19 +205,14 @@ end = struct
     | Expr.Var (id, _) -> Format.dprintf "%t" (Local_id.pp id)
     | Expr.Tuple [] -> Format.dprintf "()"
     | Expr.Tuple [elem] -> Format.dprintf "@[(%t,)@]" (pp_atom elem)
-    | Expr.Tuple elems ->
-        Format.dprintf "@[(%a)@]"
-          (Format.pp_print_list (Fun.flip pp_atom)
-            ~pp_sep:(fun ppf () -> Format.fprintf ppf ",@ "))
-          elems
+    | Expr.Tuple elems -> Format.dprintf "@[(%t)@]" (pp_list pp_atom elems ~pp_sep:pp_comma_sep)
     | Expr.Bool true -> Format.dprintf "true"
     | Expr.Bool false -> Format.dprintf "false"
     | Expr.I32 int -> Format.dprintf "%li" int
 
-  let pp_args (args : Expr.atom list) (ppf : Format.formatter) =
+  let pp_args (args : Expr.atom list) =
     (* TODO: trailing comma *)
-    let pp_sep ppf () = Format.fprintf ppf ",@ " in
-    Format.pp_print_list (Fun.flip pp_atom) ppf args ~pp_sep
+    pp_list pp_atom args ~pp_sep:pp_comma_sep
 
   let pp_comp (expr : Expr.comp) =
     match expr with
@@ -259,13 +257,10 @@ end = struct
     | Expr.Return expr ->
         pp_comp expr
 
-  let pp_params (args : (Local_id.t * Ty.t) list) (ppf : Format.formatter) =
+  let pp_params (args : (Local_id.t * Ty.t) list) =
     (* TODO: trailing comma *)
-    let pp_sep ppf () = Format.fprintf ppf ",@ " in
-    let pp_param ppf (id, ty) =
-      Format.fprintf ppf "%t@ :@ %t" (Local_id.pp id) (pp_ty ty)
-    in
-    Format.pp_print_list pp_param ppf args ~pp_sep
+    let pp_param (id, ty) = Format.dprintf "%t@ :@ %t" (Local_id.pp id) (pp_ty ty) in
+    pp_list pp_param args ~pp_sep:pp_comma_sep
 
   let pp_vis (vis : Item.vis) =
     match vis with
