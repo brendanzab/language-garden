@@ -175,6 +175,7 @@ end = struct
 
   let pp_comma_sep ppf () = Format.fprintf ppf ",@ "
   let pp_list ?pp_sep f list ppf = Format.pp_print_list (Fun.flip f) ppf list ?pp_sep
+  let pp_seq ?pp_sep f seq ppf = Format.pp_print_seq (Fun.flip f) ppf seq ?pp_sep
 
   let pp_ty = Core.Pretty.pp_ty
 
@@ -259,8 +260,8 @@ end = struct
           (pp_ty ty)
           (pp_expr expr)
 
-  let rec pp_module (mod_ : Module.t) (ppf : Format.formatter) =
-    Format.pp_print_seq (Fun.flip pp_item) ppf (Item_map.to_seq mod_)
+  let rec pp_module (mod_ : Module.t) =
+    pp_seq pp_item (Item_map.to_seq mod_)
       ~pp_sep:Format.pp_print_newline
 
 end
