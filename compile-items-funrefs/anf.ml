@@ -113,7 +113,7 @@ end = struct
     let rec eval_expr (joins : (Local_id.t * Expr.t) Join_map.t) (locals : value Local_map.t) (expr : Expr.t) : value =
       match expr with
       | Expr.Let (id, _, def, body) ->
-          let def = eval_comp joins locals def in
+          let def = eval_comp locals def in
           eval_expr joins (Local_map.add id def locals) body
       | Expr.Join (id, (param_id, _), cont, body) ->
           eval_expr (Join_map.add id (param_id, cont) joins) locals body
@@ -126,16 +126,16 @@ end = struct
           | Bool false -> eval_expr joins locals expr3
           | _ -> failwith "Expr.eval"
           end
-      | Expr.Return expr -> eval_comp joins locals expr
+      | Expr.Return expr -> eval_comp locals expr
 
-    and eval_comp (joins : (Local_id.t * Expr.t) Join_map.t) (locals : value Local_map.t) (expr : Expr.comp) : value =
+    and eval_comp (locals : value Local_map.t) (expr : Expr.comp) : value =
       match expr with
       | Expr.Fun_app (fun_, args) ->
           begin match eval_atom locals fun_ with
           | Item (Item.Fun (_, params, _, body)) ->
               let eval_arg (id, _) arg = id, eval_atom locals arg in
-              let args = Seq.map2 eval_arg (List.to_seq params) (List.to_seq args) in
-              eval_expr joins (Local_map.add_seq args locals) body
+              let locals = Seq.map2 eval_arg (List.to_seq params) (List.to_seq args) in
+              eval_expr Join_map.empty (Local_map.of_seq locals) body
           | _ -> failwith "Expr.eval"
           end
       | Expr.Prim (op, args) ->
@@ -157,7 +157,7 @@ end = struct
       match expr with
       | Expr.Item (name, _) ->
           begin match Item_map.find name items with
-          | Item.Val (_, _, body) -> eval_expr (Join_map.empty) locals body
+          | Item.Val (_, _, body) -> eval_expr Join_map.empty Local_map.empty body
           | Item.Fun _ as fun_ -> Item fun_
           end
       | Expr.Var (id, _) -> Local_map.find id locals
